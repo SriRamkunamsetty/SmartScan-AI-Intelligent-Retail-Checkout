@@ -42,10 +42,10 @@ Status from the **27 December 2026** plan, updated with **30 December 2026** rep
 
 | Part | Completed | Pending |
 | :--- | :--- | :--- |
-| **Basket app (Flutter)** | Glass design, pill nav, cart, sample offers, checkout request. **Updated 30 Dec:** Android scaffold created, `cupertino_icons` added, **compiled (`app-debug.apk`), tested & running live on Android 16 (V2318)**, screenshots captured, pushed to GitHub. | Connect to backend, OTP login, camera scan backup, UPI QR / cash screen, receipt, auto logout & cart clearing |
-| **Backend (FastAPI)** *(not yet in this repo)* | Products, checkout, approve, reject, mark paid, UPI link. API flow tested | Customer login, employee accounts and roles, move from SQLite to Supabase (PostgreSQL), public deployment |
+| **Basket app (Flutter)** | Glass design (iOS 27 Fluid Liquid Glass), phone login screen *(demo verification — SMS OTP pending)*, pill nav with badges, cart with qty & **one-tap/swipe delete**, 5-category offers browser, **staff password verification → scannable UPI QR code**, cash payment & digital receipt, **reset checkout**, **Gemini AI basket analyzer + competing-brand swaps**, persistent scanner focus on Offers, compiled & running on Android 16 (V2318). | Connect to FastAPI backend, **integrate real SMS OTP**, camera scan backup, production merchant UPI ID, idle auto-logout timer |
+| **Backend (FastAPI)** *(not yet in this repo)* | Products, checkout, approve, reject, mark paid, UPI link. API flow tested | Customer OTP login, employee accounts and roles, move from SQLite to Supabase (PostgreSQL), public deployment |
 | **Employee Dashboard** *(not yet in this repo)* | Queue, approve & reject, UPI or cash confirmation, products & offers, history (built in plain HTML/JS) | Test in a browser with staff; decide whether to migrate to React |
-| **AI features** | Simple pairing offers in the app using sample data (capped at 3 offers) | Offer ranking from purchase data (Apriori / FP-Growth), shopping assistant, budget helper |
+| **AI features** | **Gemini 2.5 Flash REST integration** (`--dart-define=GEMINI_API_KEY=...` or session key) strictly grounded in catalogue JSON + offline smart engine fallback, competing-brand swap cards (e.g., PureGuard → ShieldFresh 25% off), inline Ask AI input, paired offers capped at 3 | Association-rule mining (Apriori / FP-Growth) from real purchase data, budget helper |
 | **Hardware** | Scan field ready for a keyboard-mode (HID) scanner (`TextInputType.none` suppresses soft keyboard) | Buy & test Bluetooth 2D scanner, camera backup, basket phone holder |
 
 > Note: This repository currently contains the **Flutter basket app**, screenshots, and the project plan PDF. The app is **not yet connected** to the backend and uses sample catalog data.
@@ -118,14 +118,14 @@ The only item to purchase is the barcode scanner (assuming a spare Android phone
 ### Component Checklists
 
 **Basket App (Flutter)**
-- [ ] Mobile number and OTP login
+- [x] Customer mobile number login screen *(demo verification now — **real SMS OTP pending** backend integration)*
 - [ ] Scanner status, with camera scan backup
 - [ ] Product details screen
-- [x] Cart with quantity change, removal, total and savings *(local sample data)*
-- [ ] Offers panel *(sample pairing done)*, shopping assistant, and budget helper
-- [x] Checkout and waiting-for-approval screens *(local lock state)*
-- [ ] UPI QR or pay-by-cash screen
-- [ ] Receipt, automatic logout, and cart clearing
+- [x] Cart with quantity change, **one-tap trash & swipe-to-delete removal**, total and savings *(local sample data)*
+- [x] **Offers screen with 5 category filter pills**, paired offers, **Gemini AI basket analyzer + competing-brand swap suggestions**, and inline Ask AI *(budget helper pending)*
+- [x] Checkout request, **staff password verification (`1234` demo PIN)**, and **Reset Checkout (clear all items)**
+- [x] **Scannable UPI QR code** (`qr_flutter`) and cash payment confirmation options
+- [x] Digital receipt screen, logout & cart clearing for the next shopper *(idle timeout pending)*
 
 **Backend & Database (FastAPI, PostgreSQL)**
 - [ ] Customer and employee login with roles
@@ -310,26 +310,56 @@ stateDiagram-v2
 
 ```text
 lib/
-├── main.dart     # App entry point, navigation shell, Basket/Offers/Checkout views
-├── store.dart    # Product model, sample catalog, paise formatting, Cart state
-└── glass.dart    # "Ink orchid" palette and Glass, Aurora, PillNav widgets
+├── main.dart        # App root, navigation shell, Basket, Offers, Checkout & QR views
+├── login_view.dart  # Initial customer phone login screen (SMS OTP planned)
+├── ai_service.dart  # Gemini 2.5 Flash REST client + grounded on-device fallback
+├── store.dart       # 19-item catalog (5 categories), paise math, Cart & order state
+└── glass.dart       # iOS 27 Fluid Liquid Glass (Glass, drifting Aurora, PillNav, GlassChip)
 docs/
 └── SmartScan_AI_Project_and_Development_Plan.pdf
-screenshots/      # Real captures from Android 16 (V2318)
-android/          # Android runner configuration
+screenshots/         # Real captures from Android 16 (V2318)
+test/
+└── widget_test.dart # Unit tests for paise formatting, delete, AI swaps & staff QR gate
+android/             # Android runner configuration
 ```
 
-### Sample Catalog (Prototype Data)
+### Sample Catalog (Prototype Data — 5 Categories)
 
-| Barcode | Product | Price | Discount | Pairs With |
-| :--- | :--- | ---: | ---: | :--- |
-| `890100` | Bread | ₹40.00 | — | — |
-| `890101` | Mixed fruit jam | ₹90.00 | 15% off | Bread (`890100`) |
-| `890102` | Milk 500 ml | ₹30.00 | — | — |
-| `890103` | Tea powder 250 g | ₹140.00 | 10% off | Milk 500 ml (`890102`) |
-| `890104` | Biscuits | ₹20.00 | 5% off | Milk 500 ml (`890102`) |
+Includes competing brands in **Personal Care** (`sanitizer`) and **Household** (`dishwash`) to demonstrate AI brand-swap savings alerts:
 
-> Prices and products are sample data. Use the on-screen **Sample scan** buttons or type any barcode above + `Enter` to test.
+| Category | Barcode | Brand & Product | Price | Discount |
+| :--- | :--- | :--- | ---: | :--- |
+| Bakery | `890100` | Harvest Gold Bread · 400 g | ₹40.00 | — |
+| Bakery | `890105` | Britannia Brown Bread · 400 g | ₹50.00 | 24% off |
+| Bakery | `890101` | Kissan Mixed Fruit Jam · 500 g | ₹90.00 | 15% off |
+| Bakery | `890106` | Quaker Rolled Oats · 500 g | ₹120.00 | 10% off |
+| Dairy & Drinks | `890102` | Amul Milk · 500 ml | ₹30.00 | — |
+| Dairy & Drinks | `890103` | Tata Tea Powder · 250 g | ₹140.00 | 10% off |
+| Dairy & Drinks | `890107` | Nescafé Instant Coffee · 100 g | ₹180.00 | 15% off |
+| Dairy & Drinks | `890108` | Epigamia Greek Yogurt · 90 g | ₹60.00 | 12% off |
+| Personal Care | `890200` | PureGuard Hand Sanitizer · 200 ml | ₹120.00 | — *(triggers swaps)* |
+| Personal Care | `890201` | ShieldFresh Hand Sanitizer · 200 ml | ₹120.00 | 25% off *(₹90.00)* |
+| Personal Care | `890202` | CleanDrop Hand Sanitizer · 200 ml | ₹110.00 | 15% off *(₹93.50)* |
+| Personal Care | `890203` | Medimix Herbal Soap Pack · 3×125 g | ₹135.00 | 20% off |
+| Personal Care | `890204` | Sensodyne Toothpaste · 100 g | ₹150.00 | 10% off |
+| Snacks | `890104` | Britannia Butter Biscuits · 150 g | ₹20.00 | 5% off |
+| Snacks | `890300` | Oreo Cream Cookies · 120 g | ₹40.00 | 15% off |
+| Snacks | `890301` | Happilo Roasted Almonds · 200 g | ₹260.00 | 20% off |
+| Household | `890400` | Vim Dishwash Gel · 500 ml | ₹120.00 | — *(triggers swap)* |
+| Household | `890401` | Pril Dishwash Gel · 500 ml | ₹120.00 | 18% off *(₹98.40)* |
+| Household | `890402` | Surf Excel Liquid Detergent · 1 L | ₹240.00 | 12% off |
+
+> Demo credentials: **Phone login** accepts any 10-digit number (SMS OTP integration marked as pending). **Staff verification password:** `1234`. **UPI ID:** `smartscan@upi` (placeholder).
+
+### Gemini AI Integration
+
+The Basket screen runs **SmartScan AI**, which analyzes every item in your basket against all categories and offers:
+- **Without an API key:** Uses the built-in grounded smart engine to surface competing-brand savings (e.g., scanning `PureGuard Sanitizer` suggests `ShieldFresh` at 25% off to save ₹30.00) and paired offers.
+- **With Gemini 2.5 Flash:** Pass your key at runtime (never commit API keys to git):
+  ```bash
+  flutter run --dart-define=GEMINI_API_KEY=your_gemini_api_key
+  ```
+  You can also tap the lock/shield icon on the **SmartScan AI** card in the app to enter a temporary **session-only** key.
 
 ### Prerequisites & Running
 
@@ -338,15 +368,15 @@ android/          # Android runner configuration
 
 ```bash
 flutter pub get
+flutter test
 flutter devices
 flutter run
 ```
 
-### Known Prototype Issues to Address Next
+### Remaining Prototype Gaps
 
-- Keep the scan input active across the **Offers** tab (currently unmounted outside the Basket tab).
-- Disable `−`/`+` and sample-scan buttons while checkout is locked.
-- Bump `pubspec.yaml` Dart SDK constraint from `^3.5.0` to `^3.6.0` (matches `Color.withValues`).
-- Reposition `Aurora` radial orbs with `Positioned` instead of `Align` so they sit accurately on narrower phones.
-- Fix `"1 items"` pluralization and ignore empty `Enter` submissions.
-- Add `flutter_test` / `flutter_lints` to `dev_dependencies` and replace the default counter widget test.
+- Connect Flutter app to the FastAPI backend + Supabase PostgreSQL (backend owns pricing & order state).
+- Replace placeholder 10-digit phone login with real **SMS OTP** verification.
+- Replace hardcoded staff verification PIN (`1234`) with role-based employee authentication on the backend.
+- Add automatic idle-timeout logout for shared basket phones.
+- Add camera barcode scanning backup alongside the Bluetooth HID scanner.

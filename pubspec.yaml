@@ -2,10 +2,15 @@ name: smartscan_basket
 description: SmartScan AI basket app
 publish_to: none
 environment:
-  sdk: ^3.5.0
+  sdk: ^3.6.0
 dependencies:
   cupertino_icons: ^2.0.0
   flutter:
+    sdk: flutter
+  http: ^1.7.0
+  qr_flutter: ^4.1.0
+dev_dependencies:
+  flutter_test:
     sdk: flutter
 flutter:
   uses-material-design: true
