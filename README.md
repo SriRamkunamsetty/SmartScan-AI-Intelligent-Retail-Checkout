@@ -1,25 +1,325 @@
 # SmartScan AI – Intelligent Retail Checkout
 
-A Flutter smart shopping basket app designed for retail carts and kiosks paired with an HID barcode scanner. Customers scan items in real time, see instant totals and savings, unlock paired-item offers, and lock their basket for staff verification at checkout.
+**SmartScan AI** is a smart-basket system for supermarkets. Each basket carries a mounted Android phone and a Bluetooth 2D barcode scanner. Customers scan items as they shop, view live prices, totals, savings, and relevant cart-based offers, and request checkout. An employee verifies the basket on a dashboard, after which the customer pays via **UPI QR** (from their own phone) or **cash at the counter**.
 
-## Screenshots
+> **Batch 9** · Prepared for **Mohan Sriram Kunamsetty** and team · Mentor: **Dr. Y. Murali Krishna**  
+> **Project Plan Document:** [`docs/SmartScan_AI_Project_and_Development_Plan.pdf`](docs/SmartScan_AI_Project_and_Development_Plan.pdf) *(Plan dated 27 December 2026)*
+
+---
+
+## Table of Contents
+
+1. [App Screenshots](#app-screenshots)
+2. [Build Status](#build-status)
+3. [How It Works](#how-it-works)
+4. [Scope of Version 1](#scope-of-version-1)
+5. [AI Features & Safety Rules](#ai-features--safety-rules)
+6. [Hardware & Build Checklist](#hardware--build-checklist)
+7. [Architecture & Technology Stack](#architecture--technology-stack)
+8. [Data Model, Order States & REST APIs](#data-model-order-states--rest-apis)
+9. [Gaps, Risks & Mitigations](#gaps-risks--mitigations)
+10. [6-Week Development Roadmap](#6-week-development-roadmap)
+11. [Team Responsibilities](#team-responsibilities)
+12. [Testing Checklist](#testing-checklist)
+13. [Next Steps](#next-steps)
+14. [This Repository: Structure & Running Locally](#this-repository-structure--running-locally)
+
+---
+
+## App Screenshots
+
+Captured live on a physical **Android 16 (V2318, API 36)** device running Flutter `3.50.4` with Impeller (Vulkan):
 
 | Empty Basket | Scanned Items & Savings | Paired Offers | Checkout | Waiting for Staff |
 | :---: | :---: | :---: | :---: | :---: |
-| <img src="screenshots/01_basket_empty.png" width="200" alt="Empty basket screen" /> | <img src="screenshots/02_basket_items.png" width="200" alt="Basket with scanned items and savings" /> | <img src="screenshots/03_offers.png" width="200" alt="Paired offers screen" /> | <img src="screenshots/04_checkout.png" width="200" alt="Checkout screen" /> | <img src="screenshots/05_checkout_locked.png" width="200" alt="Checkout locked waiting for staff" /> |
+| <img src="screenshots/01_basket_empty.png" width="190" alt="Empty basket screen" /> | <img src="screenshots/02_basket_items.png" width="190" alt="Basket with scanned items and savings" /> | <img src="screenshots/03_offers.png" width="190" alt="Paired offers screen" /> | <img src="screenshots/04_checkout.png" width="190" alt="Checkout screen" /> | <img src="screenshots/05_checkout_locked.png" width="190" alt="Checkout locked waiting for staff" /> |
 
-## Features
+---
 
-- **HID barcode scanner ready:** Keyboard-wedge scanners type directly into the scan field and send `Enter` (`keyboardType: TextInputType.none` suppresses the on-screen soft keyboard while accepting hardware scans).
-- **Accurate money math:** Prices and totals are stored in integer **paise** to avoid floating-point rounding errors, displayed in INR (`₹`).
-- **Real-time basket management:** Add or decrement item quantities with instant subtotal, item count, and savings updates.
-- **Smart paired-item offers:** Automatically recommends discounted companion products based on what's currently in the basket.
-- **Staff verification lock:** Requesting checkout locks the basket against further edits until cancelled or cleared by staff.
-- **"Ink orchid" glassmorphism UI:** Custom frosted `Glass` panels over an `Aurora` ambient gradient and sliding `PillNav` bottom navigation bar, rendered via Flutter Impeller.
+## Build Status
 
-## Sample Catalog
+Status from the **27 December 2026** plan, updated with **30 December 2026** repository progress:
 
-Until connected to a live backend, the app uses a built-in sample catalog:
+| Part | Completed | Pending |
+| :--- | :--- | :--- |
+| **Basket app (Flutter)** | Glass design, pill nav, cart, sample offers, checkout request. **Updated 30 Dec:** Android scaffold created, `cupertino_icons` added, **compiled (`app-debug.apk`), tested & running live on Android 16 (V2318)**, screenshots captured, pushed to GitHub. | Connect to backend, OTP login, camera scan backup, UPI QR / cash screen, receipt, auto logout & cart clearing |
+| **Backend (FastAPI)** *(not yet in this repo)* | Products, checkout, approve, reject, mark paid, UPI link. API flow tested | Customer login, employee accounts and roles, move from SQLite to Supabase (PostgreSQL), public deployment |
+| **Employee Dashboard** *(not yet in this repo)* | Queue, approve & reject, UPI or cash confirmation, products & offers, history (built in plain HTML/JS) | Test in a browser with staff; decide whether to migrate to React |
+| **AI features** | Simple pairing offers in the app using sample data (capped at 3 offers) | Offer ranking from purchase data (Apriori / FP-Growth), shopping assistant, budget helper |
+| **Hardware** | Scan field ready for a keyboard-mode (HID) scanner (`TextInputType.none` suppresses soft keyboard) | Buy & test Bluetooth 2D scanner, camera backup, basket phone holder |
+
+> Note: This repository currently contains the **Flutter basket app**, screenshots, and the project plan PDF. The app is **not yet connected** to the backend and uses sample catalog data.
+
+---
+
+## How It Works
+
+1. The customer picks up a basket with its attached mobile phone and barcode scanner.
+2. The customer logs in on the basket mobile with their own mobile number and **OTP**.
+3. The basket mobile connects to its paired Bluetooth scanner (staff pair them once; they reconnect automatically).
+4. Each scan displays product details and price, and adds the item to the basket.
+5. The app shows the running total, savings, and offers relevant to the current cart.
+6. The customer requests checkout, and an employee physically checks the basket.
+7. After approval, the basket mobile displays a **UPI QR code** containing the exact approved amount.
+8. The customer scans and pays from their personal phone, or pays **cash** at the counter.
+9. The employee confirms payment arrived. The app generates a digital receipt, logs out, and clears the cart for the next shopper.
+
+---
+
+## Scope of Version 1
+
+| Build Now (v1 Prototype) | Leave for Later |
+| :--- | :--- |
+| One prototype basket with mobile & scanner | Many baskets and multiple stores |
+| Login, scanning, cart, and billing | Payment gateway integration |
+| Cart-based offers & shopping assistant | Camera-based product recognition |
+| Employee approval dashboard | Weight-based basket check |
+| UPI QR or cash, confirmed by the employee | Automatic payment verification |
+| Digital receipt & automatic logout | Real POS and inventory integration |
+
+---
+
+## AI Features & Safety Rules
+
+The core AI feature suggests **discounted items that pair well with what is already in the basket**.
+
+| Feature | What Customer / Staff See | How It Works | Priority |
+| :--- | :--- | :--- | :--- |
+| **Cart-based offers** | e.g., Bread added → discount on jam appears | Backend finds active offers, then ranks them by items often bought together | **Must** |
+| **Shopping assistant** | Answers queries like *"Is there a cheaper biscuit?"* | Language model answers using **only** the store's product data | **Should** |
+| **Budget helper** | Warning near a set budget, with cheaper swaps | Fixed rules find cheaper swaps in the same category | **Could** |
+| **Staff check hints** | Items the employee should inspect first | Flags unusual quantities or removals | **Later** |
+
+**Non-negotiable rules:**
+- **Prices and discounts always come from the database**, never from the language model.
+- Start with simple pairing rules; then add **association-rule mining (Apriori or FP-Growth)** on sample purchase data (clearly labelled as sample data).
+- Show **only 2–3 offers at a time**, and **never** add an item without explicit customer action.
+- If AI is unavailable, **scanning and billing must still work**.
+
+---
+
+## Hardware & Build Checklist
+
+The only item to purchase is the barcode scanner (assuming a spare Android phone and laptop are available).
+
+| Item | Plan |
+| :--- | :--- |
+| **Bluetooth 2D barcode scanner** | **Buy** |
+| Android phone and laptop | Reuse |
+| Shopping basket, phone holder & charger | Reuse, and build a simple mount |
+| Sample products | Reuse packaged items with barcodes |
+| App, backend, database, dashboard & AI | Build |
+
+**Before buying the scanner, verify that it:**
+- Works with Android over Bluetooth in **HID (keyboard) mode**
+- Automatically sends **`Enter`** after each scan
+- Is rechargeable, compact enough for the basket, and returnable
+
+### Component Checklists
+
+**Basket App (Flutter)**
+- [ ] Mobile number and OTP login
+- [ ] Scanner status, with camera scan backup
+- [ ] Product details screen
+- [x] Cart with quantity change, removal, total and savings *(local sample data)*
+- [ ] Offers panel *(sample pairing done)*, shopping assistant, and budget helper
+- [x] Checkout and waiting-for-approval screens *(local lock state)*
+- [ ] UPI QR or pay-by-cash screen
+- [ ] Receipt, automatic logout, and cart clearing
+
+**Backend & Database (FastAPI, PostgreSQL)**
+- [ ] Customer and employee login with roles
+- [ ] Product lookup by barcode
+- [ ] Cart and bill calculation
+- [ ] Order states and checkout
+- [ ] Approve, reject, and mark-paid actions
+- [ ] UPI QR text and receipt
+- [ ] Database tables and sample products/offers
+
+**Employee Dashboard (HTML/JS → React)**
+- [ ] Employee login
+- [ ] Pending checkout list and basket details
+- [ ] Approve or reject with remarks
+- [ ] Confirm UPI or cash payment
+- [ ] Add and edit products, barcodes, prices, and offers
+
+**AI Features**
+- [ ] Sample purchase data
+- [ ] Offer ranking for the current cart
+- [ ] Assistant that answers only from product data
+- [ ] Budget warnings and cheaper swaps
+
+> **Recommended build order:** database → barcode lookup → scanner & cart → checkout & dashboard → payment screen → AI.  
+> Use ready-made libraries for QR display and camera scanning. Check free-tier limits first for SMS OTP, hosting, and LLM APIs.
+
+---
+
+## Architecture & Technology Stack
+
+Both the basket app and the employee dashboard talk to a **single backend**. Only the backend reads prices, calculates bills, and selects offers.
+
+```mermaid
+flowchart LR
+  Scanner["Bluetooth 2D Scanner<br/>(HID + Enter)"] --> App["Basket App<br/>(Flutter / Android)"]
+  App <--> API["Backend API<br/>(Python + FastAPI)"]
+  Dash["Employee Dashboard<br/>(HTML/JS or React)"] <--> API
+  API <--> DB[("PostgreSQL<br/>(Supabase)")]
+  API <--> AI["AI Layer<br/>(Offer Ranking + LLM API)"]
+  API --> UPI["Store UPI QR<br/>(No Gateway)"]
+```
+
+| Layer | Technology | Notes |
+| :--- | :--- | :--- |
+| **Basket hardware** | Existing Android phone, Bluetooth 2D scanner (to buy), simple holder | Charge between shoppers |
+| **Basket app** | Flutter (Android) | Screen pinned to this app; scanner input arrives as keyboard text |
+| **Backend** | Python with FastAPI | Owns all business rules, pricing, billing, and offers |
+| **Database** | PostgreSQL hosted on Supabase | Single database source of truth |
+| **AI** | Offer ranking in Python; LLM API for assistant | API keys stay strictly on the backend |
+| **Dashboard** | Plain HTML/JS *(v1)* / React *(planned)* | Employee login with role-based access |
+| **Payment** | UPI QR generated from the store's UPI ID | No payment gateway; cash also accepted |
+
+---
+
+## Data Model, Order States & REST APIs
+
+### Core Tables
+`customers`, `baskets`, `products`, `offers`, `orders`, `order_items`, `payments`, `employees`, `verifications`
+
+Each payment records the **method** (`UPI` or `cash`) and the **employee who confirmed it**.
+
+**Schema rules:**
+- Treat an order in `SHOPPING` status as the cart (**no separate `cart` table**).
+- Store all money as **whole paise** (`int`) to prevent floating-point rounding errors.
+- Snapshot `unit_price` on each `order_items` row so future price edits never alter historical bills.
+- Enforce **unique constraints** on `barcodes` and payment references.
+
+### Order State Machine
+
+```mermaid
+stateDiagram-v2
+  [*] --> CREATED
+  CREATED --> SHOPPING
+  SHOPPING --> CHECKOUT_REQUESTED
+  CHECKOUT_REQUESTED --> PENDING_VERIFICATION
+  PENDING_VERIFICATION --> APPROVED
+  PENDING_VERIFICATION --> REJECTED
+  REJECTED --> SHOPPING : correction
+  APPROVED --> PAYMENT_PENDING
+  PAYMENT_PENDING --> PAID
+  PAID --> COMPLETED
+  CREATED --> CANCELLED
+  SHOPPING --> CANCELLED
+  CHECKOUT_REQUESTED --> CANCELLED
+  PENDING_VERIFICATION --> CANCELLED
+  APPROVED --> CANCELLED
+  PAYMENT_PENDING --> CANCELLED
+  COMPLETED --> [*]
+  CANCELLED --> [*]
+```
+
+### Planned REST API Endpoints
+
+| Area | Endpoints |
+| :--- | :--- |
+| **Login** | `POST /auth/send-otp`, `POST /auth/verify-otp`, `POST /auth/logout` |
+| **Products** | `GET /products/{barcode}` |
+| **Cart** | `POST /cart/items`, `GET /cart/{cart_id}`, `PATCH /cart/items/{item_id}`, `DELETE /cart/items/{item_id}` |
+| **AI** | `GET /cart/{cart_id}/offers`, `POST /assistant/ask` |
+| **Checkout** | `POST /orders/checkout` |
+| **Employee** | `GET /employee/orders`, `POST` approve / reject / mark-paid, `POST` & `PATCH` for products and offers |
+| **Payment** | `GET /orders/{id}/upi-qr` |
+| **Receipt** | `GET /orders/{id}/receipt` |
+
+**Authorization rule:** Every customer request must verify the order belongs to the logged-in customer. Employee routes must require an employee role.
+
+---
+
+## Gaps, Risks & Mitigations
+
+| Gap or Risk | Why It Matters | Mitigation |
+| :--- | :--- | :--- |
+| UPI QR without a gateway cannot auto-confirm payment | Customer could show a fake success screen | Employee checks store's UPI app or bank alert before marking paid |
+| UPI apps may restrict QR payments to personal IDs | Demo payment could fail | Test early with a small amount; use a merchant UPI ID for real stores |
+| Basket mobile is shared across shoppers | Next shopper could see prior user's data | Auto-logout after payment or idle timeout; store nothing on the device |
+| Basket phone or scanner damaged, stolen, or dead | Basket stops working | Secure mount, basket ID, charging dock/point |
+| Real SMS OTP requires provider & registration | Can delay login implementation | Use test numbers during prototyping |
+| Scanner may misbehave with the phone | Scanning is the core demo | Test HID keyboard mode early; keep camera scanning as backup |
+| LLM assistant may hallucinate prices or facts | Misleads customers | Ground answers strictly in product DB and display DB prices |
+| Unscanned items in the basket | Primary theft & error risk | Staff verify count & contents and log mismatches |
+| Poster uses DMart's logo and POS claim | Implies an unauthorized partnership | Remove unless written permission is obtained |
+
+---
+
+## 6-Week Development Roadmap
+
+| Week | Work | Done When |
+| :---: | :--- | :--- |
+| **1** | Finalise scope, set up repository, database & screen designs; buy scanner and set up an existing phone | Everyone can run the project |
+| **2** | Product & offer data, barcode lookup, test login | A barcode returns the right product |
+| **3** | Scanner input and live cart on the basket app | Scanning updates the total correctly |
+| **4** | Checkout, employee dashboard, UPI QR & cash confirmation | An order goes from scan to paid |
+| **5** | Cart-based offers, then shopping assistant | Offers match the cart and prices are correct |
+| **6** | Testing, bug fixes, report, slides & demo | A full purchase runs on the prototype basket |
+
+---
+
+## Team Responsibilities
+
+| Member | Responsibility | First Task |
+| :--- | :--- | :--- |
+| **Sri Ram** | Backend, database, billing, AI features, coordination | Database schema & product lookup API |
+| **Anil** | Scanner, basket hardware & technical testing | Test the scanner with the Android phone |
+| **Indhu** | Flutter basket app | Login, scan, cart & offer screens |
+| **Vamsi** | Employee dashboard | Pending orders, approval & mark-paid screens |
+| **Kiran** | Report & documentation | Architecture & database diagrams |
+| **Abdul** | Research & testing records | Test-case sheet & sample purchase data |
+
+---
+
+## Testing Checklist
+
+- [ ] Valid and invalid OTP
+- [ ] Known, unknown, and repeated barcodes
+- [ ] Quantity changes and item removal produce the correct total
+- [ ] Scanner or internet disconnects during shopping
+- [ ] Offers shown are active and relevant to the cart
+- [ ] Assistant refuses to invent products or prices
+- [ ] UPI QR shows the exact approved amount
+- [ ] Rejected orders show no QR and cannot be marked paid
+- [ ] Next shopper sees no earlier customer data
+- [ ] Two baskets in use at the same time
+- [ ] Checkout time compared with a normal counter
+
+*Record only real results, with screenshots.*
+
+---
+
+## Next Steps
+
+1. Confirm the submission deadline and review dates with **Dr. Y. Murali Krishna**.
+2. Buy one Bluetooth 2D HID scanner and mount an existing Android phone to a basket.
+3. ~~Create the GitHub repository~~ *(Done!)* and set up the Supabase PostgreSQL database tables.
+4. Build the barcode lookup API with 20 sample products and a few offers.
+5. Test a small UPI QR payment to the UPI ID planned for the demo.
+
+---
+
+## This Repository: Structure & Running Locally
+
+### Project Structure
+
+```text
+lib/
+├── main.dart     # App entry point, navigation shell, Basket/Offers/Checkout views
+├── store.dart    # Product model, sample catalog, paise formatting, Cart state
+└── glass.dart    # "Ink orchid" palette and Glass, Aurora, PillNav widgets
+docs/
+└── SmartScan_AI_Project_and_Development_Plan.pdf
+screenshots/      # Real captures from Android 16 (V2318)
+android/          # Android runner configuration
+```
+
+### Sample Catalog (Prototype Data)
 
 | Barcode | Product | Price | Discount | Pairs With |
 | :--- | :--- | ---: | ---: | :--- |
@@ -29,34 +329,24 @@ Until connected to a live backend, the app uses a built-in sample catalog:
 | `890103` | Tea powder 250 g | ₹140.00 | 10% off | Milk 500 ml (`890102`) |
 | `890104` | Biscuits | ₹20.00 | 5% off | Milk 500 ml (`890102`) |
 
-> Note: Prices and products are sample data. Use the on-screen **Sample scan** buttons or type any barcode above + `Enter` to test.
+> Prices and products are sample data. Use the on-screen **Sample scan** buttons or type any barcode above + `Enter` to test.
 
-## Project Structure
+### Prerequisites & Running
 
-```text
-lib/
-├── main.dart     # App entry point, navigation shell, Basket/Offers/Checkout views
-├── store.dart    # Product model, sample catalog, paise formatting, Cart state
-└── glass.dart    # "Ink orchid" color palette and Glass, Aurora, PillNav widgets
-screenshots/      # Real device captures from Android 16 (V2318)
-android/          # Android runner configuration
-```
+- Flutter SDK `3.27+` *(verified on Flutter `3.50.4`, Dart `3.14.4`)*
+- Android Studio with Android SDK, Platform-Tools & NDK
 
-## Getting Started
-
-### Prerequisites
-- Flutter SDK `3.27+` (built & tested with Flutter `3.50.4`, Dart `3.14.4`)
-- Android Studio with Android SDK & Platform-Tools (for Android devices)
-
-### Run on a Device
 ```bash
 flutter pub get
 flutter devices
 flutter run
 ```
 
-If setting up from scratch without the `android/` directory:
-```bash
-flutter create . --platforms=android
-flutter run
-```
+### Known Prototype Issues to Address Next
+
+- Keep the scan input active across the **Offers** tab (currently unmounted outside the Basket tab).
+- Disable `−`/`+` and sample-scan buttons while checkout is locked.
+- Bump `pubspec.yaml` Dart SDK constraint from `^3.5.0` to `^3.6.0` (matches `Color.withValues`).
+- Reposition `Aurora` radial orbs with `Positioned` instead of `Align` so they sit accurately on narrower phones.
+- Fix `"1 items"` pluralization and ignore empty `Enter` submissions.
+- Add `flutter_test` / `flutter_lints` to `dev_dependencies` and replace the default counter widget test.
