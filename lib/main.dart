@@ -10,29 +10,69 @@ import 'store.dart';
 
 void main() => runApp(const MyApp());
 
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   const MyApp({super.key});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  // Defaults to the phone's system setting (Light or Dark mode).
+  ThemeMode _themeMode = ThemeMode.system;
+
+  /// Always flips immediately between Light and Dark based on what is visible right now.
+  /// Zero dead taps even when launching on ThemeMode.system.
+  void _toggleTheme(Brightness visibleBrightness) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _themeMode = visibleBrightness == Brightness.dark ? ThemeMode.light : ThemeMode.dark;
+    });
+  }
+
+  ThemeData _buildTheme(Brightness brightness) {
+    final p = brightness == Brightness.dark ? Palette.dark : Palette.light;
+    return ThemeData(
+      brightness: brightness,
+      colorScheme: ColorScheme(
+        brightness: brightness,
+        primary: p.primary,
+        onPrimary: p.onPrimary,
+        secondary: p.text,
+        onSecondary: p.bgTop,
+        error: p.rose,
+        onError: Colors.white,
+        surface: p.surface,
+        onSurface: p.text,
+      ),
+      platform: TargetPlatform.iOS,
+      scaffoldBackgroundColor: p.bgBottom,
+      dialogTheme: DialogThemeData(
+        backgroundColor: p.surface,
+        titleTextStyle: TextStyle(color: p.text, fontSize: 19, fontWeight: FontWeight.w700),
+        contentTextStyle: TextStyle(color: p.muted, fontSize: 14, height: 1.4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => MaterialApp(
         debugShowCheckedModeBanner: false,
         title: 'SmartScan AI',
-        theme: ThemeData(
-          brightness: Brightness.dark,
-          colorSchemeSeed: C.iris,
-          platform: TargetPlatform.iOS,
-          scaffoldBackgroundColor: C.ink,
-          dialogTheme: DialogThemeData(
-            backgroundColor: C.inkSoft,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-          ),
-        ),
-        home: const SmartScanRoot(),
+        themeMode: _themeMode,
+        themeAnimationDuration: const Duration(milliseconds: 260),
+        themeAnimationCurve: Curves.easeOutCubic,
+        theme: _buildTheme(Brightness.light),
+        darkTheme: _buildTheme(Brightness.dark),
+        home: SmartScanRoot(onToggleTheme: _toggleTheme),
       );
 }
 
 class SmartScanRoot extends StatefulWidget {
-  const SmartScanRoot({super.key});
+  const SmartScanRoot({super.key, required this.onToggleTheme});
+
+  final ValueChanged<Brightness> onToggleTheme;
 
   @override
   State<SmartScanRoot> createState() => _SmartScanRootState();
@@ -48,25 +88,42 @@ class _SmartScanRootState extends State<SmartScanRoot> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: p.overlayStyle,
+      child: ListenableBuilder(
         listenable: cart,
         builder: (context, _) => AnimatedSwitcher(
-          duration: const Duration(milliseconds: 420),
+          duration: const Duration(milliseconds: 280),
           switchInCurve: Curves.easeOutCubic,
           switchOutCurve: Curves.easeInCubic,
           child: cart.isLoggedIn
-              ? Home(key: const ValueKey('home'), cart: cart)
+              ? Home(
+                  key: const ValueKey('home'),
+                  cart: cart,
+                  onToggleTheme: widget.onToggleTheme,
+                )
               : PhoneLoginView(
                   key: const ValueKey('login'),
                   onVerified: cart.login,
+                  onToggleTheme: widget.onToggleTheme,
                 ),
         ),
-      );
+      ),
+    );
+  }
 }
 
 class Home extends StatefulWidget {
-  const Home({super.key, required this.cart});
+  const Home({
+    super.key,
+    required this.cart,
+    required this.onToggleTheme,
+  });
+
   final Cart cart;
+  final ValueChanged<Brightness> onToggleTheme;
 
   @override
   State<Home> createState() => _HomeState();
@@ -98,7 +155,11 @@ class _HomeState extends State<Home> {
     cart.addListener(_onCartChanged);
     _lastBasketSignature = _basketSignature();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) scanFocus.requestFocus();
+      if (mounted) {
+        scanFocus.requestFocus();
+        // Automatically fetch live Gemini recommendations for best-value offers on launch.
+        _refreshAiInsight();
+      }
     });
   }
 
@@ -155,19 +216,28 @@ class _HomeState extends State<Home> {
   }
 
   void _showSnack(String msg, {bool isError = false}) {
+    final p = Palette.of(context);
     final messenger = ScaffoldMessenger.of(context);
     messenger.clearSnackBars();
     messenger.showSnackBar(
       SnackBar(
         behavior: SnackBarBehavior.floating,
         duration: const Duration(milliseconds: 1800),
-        margin: const EdgeInsets.fromLTRB(20, 0, 20, 88),
-        backgroundColor: isError ? const Color(0xFF3E1928) : C.inkSoft,
+        margin: const EdgeInsets.fromLTRB(20, 0, 20, 100),
+        backgroundColor: p.isDark
+            ? (isError ? const Color(0xFF33181C) : const Color(0xFF1E1E22))
+            : (isError ? const Color(0xFFFEE2E2) : const Color(0xFF111114)),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: (isError ? C.rose : C.mint).withValues(alpha: 0.45)),
+          side: BorderSide(color: (isError ? p.rose : p.divider).withValues(alpha: p.isDark ? 0.5 : 0.3)),
         ),
-        content: Text(msg, style: const TextStyle(color: C.mist, fontWeight: FontWeight.w500)),
+        content: Text(
+          msg,
+          style: TextStyle(
+            color: p.isDark ? p.text : (isError ? const Color(0xFF991B1B) : Colors.white),
+            fontWeight: FontWeight.w500,
+          ),
+        ),
       ),
     );
   }
@@ -196,21 +266,21 @@ class _HomeState extends State<Home> {
   }
 
   Future<void> _confirmResetCheckout() async {
+    final p = Palette.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Reset checkout?', style: TextStyle(fontWeight: FontWeight.w700)),
+        title: const Text('Reset checkout?'),
         content: const Text(
           'This will delete all items from your basket and clear any checkout verification.',
-          style: TextStyle(color: C.mistMuted),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep items', style: TextStyle(color: C.mistMuted)),
+            child: Text('Keep items', style: TextStyle(color: p.muted)),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: C.rose, foregroundColor: Colors.white),
+            style: FilledButton.styleFrom(backgroundColor: p.rose, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Reset all'),
           ),
@@ -232,21 +302,21 @@ class _HomeState extends State<Home> {
       cart.logout();
       return;
     }
+    final p = Palette.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('End shopping session?', style: TextStyle(fontWeight: FontWeight.w700)),
+        title: const Text('End shopping session?'),
         content: const Text(
           'Logging out clears all items in the basket so the next shopper sees a clean screen.',
-          style: TextStyle(color: C.mistMuted),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Stay', style: TextStyle(color: C.mistMuted)),
+            child: Text('Stay', style: TextStyle(color: p.muted)),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: C.apricot, foregroundColor: C.ink),
+            style: FilledButton.styleFrom(backgroundColor: p.primary, foregroundColor: p.onPrimary),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Log out'),
           ),
@@ -259,31 +329,32 @@ class _HomeState extends State<Home> {
   }
 
   Future<void> _openAiKeySheet() async {
+    final p = Palette.of(context);
     final ctrl = TextEditingController(text: GeminiBasketAI.activeKey);
     final saved = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Gemini AI API Key', style: TextStyle(fontWeight: FontWeight.w700)),
+        title: const Text('Gemini AI API Key'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
+            Text(
               'Stored in memory for this session only (never saved in git). Leave blank to use the built-in grounded smart engine.',
-              style: TextStyle(fontSize: 12.5, color: C.mistMuted, height: 1.4),
+              style: TextStyle(fontSize: 12.5, color: p.muted, height: 1.4),
             ),
             const SizedBox(height: 12),
             TextField(
               controller: ctrl,
               obscureText: true,
-              style: const TextStyle(color: C.mist),
+              style: TextStyle(color: p.text),
               decoration: InputDecoration(
                 hintText: 'AIza...',
                 filled: true,
-                fillColor: Colors.white.withValues(alpha: 0.08),
+                fillColor: p.inputFill,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
+                  borderSide: BorderSide(color: p.inputBorder),
                 ),
               ),
             ),
@@ -292,14 +363,14 @@ class _HomeState extends State<Home> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, ''),
-            child: const Text('Clear key', style: TextStyle(color: C.rose)),
+            child: Text('Clear key', style: TextStyle(color: p.rose)),
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel', style: TextStyle(color: C.mistMuted)),
+            child: Text('Cancel', style: TextStyle(color: p.muted)),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: C.iris, foregroundColor: Colors.white),
+            style: FilledButton.styleFrom(backgroundColor: p.primary, foregroundColor: p.onPrimary),
             onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
             child: const Text('Save'),
           ),
@@ -343,7 +414,6 @@ class _HomeState extends State<Home> {
       body: Stack(
         children: [
           const Positioned.fill(child: Aurora()),
-          // Tiny always-mounted HID scanner sink when viewing Offers so "Scan to add" works.
           if (tab == 1)
             Positioned(
               left: 0,
@@ -363,174 +433,256 @@ class _HomeState extends State<Home> {
                 ),
               ),
             ),
-          SafeArea(
-            child: ListenableBuilder(
-              listenable: cart,
-              builder: (_, __) {
-                final swapAndOfferCount = cart.brandSwaps.length + cart.offers.length;
-                return Column(
-                  children: [
-                    _topHeader(),
-                    Expanded(
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 280),
-                        switchInCurve: Curves.easeOutCubic,
-                        child: ListView(
-                          key: ValueKey('tab-$tab'),
-                          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-                          children: switch (tab) {
-                            0 => cartView(),
-                            1 => offerView(),
-                            _ => checkoutView(),
-                          },
+          ListenableBuilder(
+            listenable: cart,
+            builder: (_, __) {
+              final swapAndOfferCount = cart.brandSwaps.length + cart.offers.length;
+              return Stack(
+                children: [
+                  SafeArea(
+                    bottom: false,
+                    child: Column(
+                      children: [
+                        _topHeader(),
+                        Expanded(
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 200),
+                            switchInCurve: Curves.easeOutCubic,
+                            switchOutCurve: Curves.easeInCubic,
+                            child: ListView(
+                              key: ValueKey('tab-$tab'),
+                              physics: const BouncingScrollPhysics(
+                                parent: AlwaysScrollableScrollPhysics(),
+                              ),
+                              padding: const EdgeInsets.fromLTRB(18, 4, 18, 128),
+                              children: switch (tab) {
+                                0 => cartView(),
+                                1 => offerView(),
+                                _ => checkoutView(),
+                              },
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                      child: PillNav(
-                        index: tab,
-                        badges: {
-                          if (cart.count > 0) 0: cart.count,
-                          if (swapAndOfferCount > 0) 1: swapAndOfferCount,
-                        },
-                        onTap: (i) {
-                          HapticFeedback.selectionClick();
-                          setState(() => tab = i);
-                          if (i == 0 || i == 1) {
-                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                              if (mounted) scanFocus.requestFocus();
-                            });
-                          }
-                        },
-                        items: const [
-                          (CupertinoIcons.cart_fill, 'Basket'),
-                          (CupertinoIcons.sparkles, 'Offers'),
-                          (CupertinoIcons.checkmark_seal_fill, 'Checkout'),
-                        ],
-                      ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: PillNav(
+                      index: tab,
+                      badges: {
+                        if (cart.count > 0) 0: cart.count,
+                        if (swapAndOfferCount > 0) 1: swapAndOfferCount,
+                      },
+                      onTap: (i) {
+                        HapticFeedback.selectionClick();
+                        setState(() => tab = i);
+                        if (i == 0 || i == 1) {
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted) scanFocus.requestFocus();
+                          });
+                        }
+                      },
+                      items: const [
+                        (CupertinoIcons.cart_fill, 'Basket'),
+                        (CupertinoIcons.sparkles, 'Offers'),
+                        (CupertinoIcons.checkmark_seal_fill, 'Checkout'),
+                      ],
                     ),
-                  ],
-                );
-              },
-            ),
+                  ),
+                ],
+              );
+            },
           ),
         ],
       ),
     );
   }
 
-  Widget _topHeader() => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 12, 4),
-        child: Row(
-          children: [
-            Glass(
-              radius: 20,
-              blur: 14,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(CupertinoIcons.person_crop_circle_fill, size: 15, color: C.mint),
-                  const SizedBox(width: 6),
-                  Text(
-                    cart.customerPhone ?? '',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: C.mist),
-                  ),
-                ],
-              ),
+  Widget _topHeader() {
+    final p = Palette.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 6, 8, 2),
+      child: Row(
+        children: [
+          Glass(
+            radius: 20,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(CupertinoIcons.person_crop_circle_fill, size: 15, color: p.mint),
+                const SizedBox(width: 6),
+                Text(
+                  cart.customerPhone ?? '',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.text),
+                ),
+              ],
             ),
-            const Spacer(),
-            Text(
-              cart.orderId,
-              style: const TextStyle(fontSize: 11.5, color: C.mistMuted, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(width: 4),
-            IconButton(
-              tooltip: 'End session / Log out',
-              onPressed: _confirmLogout,
-              icon: const Icon(CupertinoIcons.square_arrow_right, size: 20, color: C.mistMuted),
-            ),
-          ],
-        ),
-      );
+          ),
+          const Spacer(),
+          Text(
+            cart.orderId,
+            style: TextStyle(fontSize: 11.5, color: p.muted, fontWeight: FontWeight.w600),
+          ),
+          ThemeToggleButton(
+            size: 19,
+            onToggle: () => widget.onToggleTheme(Theme.of(context).brightness),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: 'End session / Log out',
+            onPressed: _confirmLogout,
+            icon: Icon(CupertinoIcons.square_arrow_right, size: 19, color: p.muted),
+          ),
+        ],
+      ),
+    );
+  }
 
-  Widget _title(String t, {String? subtitle}) => Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              t,
-              style: const TextStyle(
-                fontSize: 33,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -1,
-                color: C.mist,
-              ),
-            ),
-            if (subtitle != null) ...[
-              const SizedBox(height: 2),
-              Text(subtitle, style: const TextStyle(fontSize: 13.5, color: C.mistMuted)),
-            ],
-          ],
-        ),
-      );
-
-  Widget _aiCard() {
-    final swaps = cart.brandSwaps;
-    final badgeColor = _insight.isLiveGemini ? C.mint : C.iris;
-    return Glass(
-      radius: 26,
-      tint: C.iris,
-      elevated: true,
-      padding: const EdgeInsets.all(15),
+  Widget _title(String t, {String? subtitle}) {
+    final p = Palette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Icon(CupertinoIcons.sparkles, color: C.orchid, size: 18),
-              const SizedBox(width: 6),
-              const Text(
-                'SmartScan AI',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: C.mist),
-              ),
-              const SizedBox(width: 8),
-              GlassBadge(
-                text: _insight.isLiveGemini ? 'Gemini Live' : 'Smart Engine',
-                color: badgeColor,
-              ),
-              const Spacer(),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: 'Configure Gemini API key',
-                onPressed: _openAiKeySheet,
-                icon: Icon(
-                  GeminiBasketAI.hasKey ? CupertinoIcons.checkmark_shield_fill : CupertinoIcons.lock_fill,
-                  size: 17,
-                  color: GeminiBasketAI.hasKey ? C.mint : C.mistMuted,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (_aiLoading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 6),
-              child: Row(
-                children: [
-                  SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: C.mint)),
-                  SizedBox(width: 10),
-                  Text('Analysing basket & brand offers…', style: TextStyle(fontSize: 13, color: C.mistMuted)),
-                ],
-              ),
-            )
-          else
-            Text(
-              _insight.message,
-              style: const TextStyle(fontSize: 13.5, color: C.mist, height: 1.4),
+          Text(
+            t,
+            style: TextStyle(
+              fontSize: 31,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -1,
+              color: p.text,
             ),
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 2),
+            Text(subtitle, style: TextStyle(fontSize: 13.5, color: p.muted)),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _aiCard() {
+    final p = Palette.of(context);
+    final swaps = cart.brandSwaps;
+    final topPicks = cart.lines.isEmpty ? GeminiBasketAI.topDeals(limit: 3) : const <Product>[];
+    return Glass(
+      radius: 26,
+      elevated: true,
+      padding: const EdgeInsets.all(15),
+      child: AnimatedSize(
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topCenter,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(CupertinoIcons.sparkles, color: p.text, size: 18),
+                const SizedBox(width: 6),
+                Text(
+                  'SmartScan AI',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: p.text),
+                ),
+                const SizedBox(width: 8),
+                GlassBadge(
+                  text: _insight.isLiveGemini ? 'Gemini Live' : 'Smart Engine',
+                  color: _insight.isLiveGemini ? p.mint : null,
+                ),
+                const Spacer(),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Configure Gemini API key',
+                  onPressed: _openAiKeySheet,
+                  icon: Icon(
+                    GeminiBasketAI.hasKey ? CupertinoIcons.checkmark_shield_fill : CupertinoIcons.lock_fill,
+                    size: 17,
+                    color: GeminiBasketAI.hasKey ? p.mint : p.muted,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              child: _aiLoading
+                  ? Padding(
+                      key: const ValueKey('ai-loading'),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: p.mint)),
+                          const SizedBox(width: 10),
+                          Text('Finding the best deals for you…', style: TextStyle(fontSize: 13, color: p.muted)),
+                        ],
+                      ),
+                    )
+                  : Text(
+                      _insight.message,
+                      key: ValueKey(_insight.message),
+                      style: TextStyle(fontSize: 13.5, color: p.text, height: 1.42),
+                    ),
+            ),
+            if (topPicks.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Recommended top offers',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: p.muted),
+              ),
+              const SizedBox(height: 6),
+              for (final pick in topPicks)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 7),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: p.inputFill,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: p.cardBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Text(pick.emoji, style: const TextStyle(fontSize: 20)),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${pick.brand} ${pick.name}',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.text),
+                              ),
+                              Text(
+                                '${pick.off}% OFF · ${rupees(pick.net)} (${pick.category})',
+                                style: TextStyle(fontSize: 11.5, color: p.mint, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: p.primary,
+                            foregroundColor: p.onPrimary,
+                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+                            minimumSize: const Size(0, 32),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+                          ),
+                          onPressed: cart.locked ? null : () => onScan(pick.code),
+                          child: const Text('+ Add', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
           if (swaps.isNotEmpty) ...[
             const SizedBox(height: 12),
             for (final s in swaps.take(2))
@@ -539,9 +691,9 @@ class _HomeState extends State<Home> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   decoration: BoxDecoration(
-                    color: C.mint.withValues(alpha: 0.12),
+                    color: p.mint.withValues(alpha: p.isDark ? 0.11 : 0.08),
                     borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: C.mint.withValues(alpha: 0.38)),
+                    border: Border.all(color: p.mint.withValues(alpha: p.isDark ? 0.34 : 0.28)),
                   ),
                   child: Row(
                     children: [
@@ -553,11 +705,11 @@ class _HomeState extends State<Home> {
                           children: [
                             Text(
                               'Save ${rupees(s.totalSaving)} · ${s.alternative.brand}',
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: C.mint),
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: p.mint),
                             ),
                             Text(
                               '${s.alternative.name} (${s.alternative.off}% off, ${rupees(s.alternative.net)}) instead of ${s.inCart.brand}',
-                              style: const TextStyle(fontSize: 11.5, color: C.mistMuted),
+                              style: TextStyle(fontSize: 11.5, color: p.muted),
                             ),
                           ],
                         ),
@@ -565,8 +717,8 @@ class _HomeState extends State<Home> {
                       const SizedBox(width: 6),
                       FilledButton(
                         style: FilledButton.styleFrom(
-                          backgroundColor: C.mint,
-                          foregroundColor: C.ink,
+                          backgroundColor: p.mint,
+                          foregroundColor: p.isDark ? C.ink : Colors.white,
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                           minimumSize: const Size(0, 34),
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -589,103 +741,105 @@ class _HomeState extends State<Home> {
           Container(
             padding: const EdgeInsets.only(left: 12, right: 4),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.08),
+              color: p.inputFill,
               borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
+              border: Border.all(color: p.inputBorder),
             ),
             child: Row(
               children: [
                 Expanded(
                   child: TextField(
                     controller: aiAskCtrl,
-                    style: const TextStyle(fontSize: 13, color: C.mist),
+                    style: TextStyle(fontSize: 13, color: p.text),
                     onSubmitted: (_) => _askAi(),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       hintText: 'Ask AI: "Cheaper sanitizer?"',
-                      hintStyle: TextStyle(fontSize: 12.5, color: Colors.white38),
+                      hintStyle: TextStyle(fontSize: 12.5, color: p.muted.withValues(alpha: 0.7)),
                       border: InputBorder.none,
                       isDense: true,
-                      contentPadding: EdgeInsets.symmetric(vertical: 10),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
                     ),
                   ),
                 ),
                 IconButton(
                   tooltip: 'Ask AI',
                   onPressed: _askAi,
-                  icon: const Icon(CupertinoIcons.arrow_up_circle_fill, color: C.iris, size: 24),
+                  icon: Icon(CupertinoIcons.arrow_up_circle_fill, color: p.primary, size: 24),
                 ),
               ],
             ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _basketRow(Product p, int qty) {
+  Widget _basketRow(Product prod, int qty) {
+    final p = Palette.of(context);
     final disabled = cart.locked;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Dismissible(
-        key: ValueKey('cart-${p.code}'),
+        key: ValueKey('cart-${prod.code}'),
         direction: disabled ? DismissDirection.none : DismissDirection.endToStart,
         background: Container(
           alignment: Alignment.centerRight,
           padding: const EdgeInsets.only(right: 22),
           decoration: BoxDecoration(
-            color: C.rose.withValues(alpha: 0.25),
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: C.rose.withValues(alpha: 0.5)),
+            color: p.rose.withValues(alpha: p.isDark ? 0.22 : 0.14),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: p.rose.withValues(alpha: 0.45)),
           ),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('Delete', style: TextStyle(color: C.rose, fontWeight: FontWeight.w700)),
-              SizedBox(width: 6),
-              Icon(CupertinoIcons.trash_fill, color: C.rose, size: 20),
+              Text('Delete', style: TextStyle(color: p.rose, fontWeight: FontWeight.w700)),
+              const SizedBox(width: 6),
+              Icon(CupertinoIcons.trash_fill, color: p.rose, size: 20),
             ],
           ),
         ),
         onDismissed: (_) {
           HapticFeedback.mediumImpact();
-          cart.deleteItem(p.code);
-          _showSnack('Removed ${p.brand} ${p.name}.');
+          cart.deleteItem(prod.code);
+          _showSnack('Removed ${prod.brand} ${prod.name}.');
         },
         child: Glass(
-          radius: 26,
-          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+          radius: 24,
+          padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
           child: Row(
             children: [
-              Text(p.emoji, style: const TextStyle(fontSize: 32)),
+              Text(prod.emoji, style: const TextStyle(fontSize: 30)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      p.name,
+                      prod.name,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: C.mist),
+                      style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: p.text),
                     ),
                     Text(
-                      '${p.brand} · ${p.unit}',
+                      '${prod.brand} · ${prod.unit}',
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: C.mistMuted),
+                      style: TextStyle(fontSize: 12, color: p.muted),
                     ),
                     const SizedBox(height: 3),
                     Row(
                       children: [
                         Text(
-                          rupees(p.net * qty),
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: C.mint),
+                          rupees(prod.net * qty),
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: p.mint),
                         ),
-                        if (p.off > 0) ...[
+                        if (prod.off > 0) ...[
                           const SizedBox(width: 6),
                           Text(
-                            rupees(p.price * qty),
-                            style: const TextStyle(
+                            rupees(prod.price * qty),
+                            style: TextStyle(
                               fontSize: 11.5,
-                              color: C.mistMuted,
+                              color: p.muted,
                               decoration: TextDecoration.lineThrough,
                             ),
                           ),
@@ -696,7 +850,7 @@ class _HomeState extends State<Home> {
                 ),
               ),
               Opacity(
-                opacity: disabled ? 0.4 : 1.0,
+                opacity: disabled ? 0.35 : 1.0,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -707,11 +861,11 @@ class _HomeState extends State<Home> {
                           ? null
                           : () {
                               HapticFeedback.selectionClick();
-                              cart.remove(p.code);
+                              cart.remove(prod.code);
                             },
-                      icon: const Icon(CupertinoIcons.minus_circle, size: 22),
+                      icon: Icon(CupertinoIcons.minus_circle, size: 22, color: p.text),
                     ),
-                    Text('$qty', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                    Text('$qty', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: p.text)),
                     IconButton(
                       visualDensity: VisualDensity.compact,
                       tooltip: 'Add one',
@@ -719,9 +873,9 @@ class _HomeState extends State<Home> {
                           ? null
                           : () {
                               HapticFeedback.selectionClick();
-                              cart.add(p.code);
+                              cart.add(prod.code);
                             },
-                      icon: const Icon(CupertinoIcons.plus_circle, size: 22),
+                      icon: Icon(CupertinoIcons.plus_circle, size: 22, color: p.text),
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
@@ -730,10 +884,10 @@ class _HomeState extends State<Home> {
                           ? null
                           : () {
                               HapticFeedback.mediumImpact();
-                              cart.deleteItem(p.code);
-                              _showSnack('Deleted ${p.brand} ${p.name}.');
+                              cart.deleteItem(prod.code);
+                              _showSnack('Deleted ${prod.brand} ${prod.name}.');
                             },
-                      icon: const Icon(CupertinoIcons.trash, size: 19, color: C.rose),
+                      icon: Icon(CupertinoIcons.trash, size: 19, color: p.rose),
                     ),
                   ],
                 ),
@@ -746,18 +900,19 @@ class _HomeState extends State<Home> {
   }
 
   List<Widget> cartView() {
+    final p = Palette.of(context);
     final itemWord = cart.count == 1 ? 'item' : 'items';
     final sampleItems = [
-      catalog.firstWhere((p) => p.code == '890100'), // Bread
-      catalog.firstWhere((p) => p.code == '890102'), // Milk
-      catalog.firstWhere((p) => p.code == '890200'), // PureGuard Sanitizer (triggers AI swap!)
-      catalog.firstWhere((p) => p.code == '890400'), // Vim Dishwash (triggers AI swap!)
+      catalog.firstWhere((item) => item.code == '890100'), // Bread
+      catalog.firstWhere((item) => item.code == '890102'), // Milk
+      catalog.firstWhere((item) => item.code == '890200'), // PureGuard Sanitizer
+      catalog.firstWhere((item) => item.code == '890400'), // Vim Dishwash
     ];
 
     return [
       _title('Your basket'),
       Glass(
-        radius: 30,
+        radius: 28,
         elevated: true,
         padding: const EdgeInsets.all(18),
         child: Column(
@@ -767,9 +922,9 @@ class _HomeState extends State<Home> {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
-                  child: Text(
-                    rupees(cart.total),
-                    style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w800, letterSpacing: -1.5),
+                  child: AnimatedRupees(
+                    paise: cart.total,
+                    style: TextStyle(fontSize: 42, fontWeight: FontWeight.w800, letterSpacing: -1.5, color: p.text),
                   ),
                 ),
                 if (cart.locked)
@@ -779,61 +934,65 @@ class _HomeState extends State<Home> {
                         : cart.status == OrderStatus.paid
                             ? 'Paid'
                             : 'Locked',
-                    color: cart.status == OrderStatus.approved || cart.status == OrderStatus.paid
-                        ? C.mint
-                        : C.apricot,
+                    color: cart.status == OrderStatus.approved || cart.status == OrderStatus.paid ? p.mint : null,
                     icon: CupertinoIcons.lock_fill,
                   ),
               ],
             ),
-            Text(
-              '${cart.count} $itemWord · You save ${rupees(cart.saved)}',
-              style: const TextStyle(fontSize: 14, color: C.mint, fontWeight: FontWeight.w500),
+            Row(
+              children: [
+                Text('${cart.count} $itemWord · You save ', style: TextStyle(fontSize: 14, color: p.mint, fontWeight: FontWeight.w600)),
+                AnimatedRupees(
+                  paise: cart.saved,
+                  style: TextStyle(fontSize: 14, color: p.mint, fontWeight: FontWeight.w700),
+                ),
+              ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.07),
+                color: p.inputFill,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+                border: Border.all(color: p.inputBorder),
               ),
               child: TextField(
                 controller: scanCtrl,
                 focusNode: scanFocus,
                 autofocus: true,
                 keyboardType: TextInputType.none,
+                style: TextStyle(color: p.text),
                 onSubmitted: onScan,
-                decoration: const InputDecoration(
-                  icon: Icon(CupertinoIcons.barcode_viewfinder, color: C.mistMuted, size: 20),
+                decoration: InputDecoration(
+                  icon: Icon(CupertinoIcons.barcode_viewfinder, color: p.muted, size: 20),
                   hintText: 'Ready for barcode scanner…',
-                  hintStyle: TextStyle(color: Colors.white54, fontSize: 14),
+                  hintStyle: TextStyle(color: p.muted, fontSize: 14),
                   border: InputBorder.none,
                 ),
               ),
             ),
             const SizedBox(height: 10),
-            const Text(
+            Text(
               'Quick sample scan',
-              style: TextStyle(fontSize: 11.5, color: C.mistMuted, fontWeight: FontWeight.w600),
+              style: TextStyle(fontSize: 11.5, color: p.muted, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 6),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                for (final p in sampleItems)
+                for (final item in sampleItems)
                   ActionChip(
-                    avatar: Text(p.emoji, style: const TextStyle(fontSize: 14)),
+                    avatar: Text(item.emoji, style: const TextStyle(fontSize: 14)),
                     label: Text(
-                      p.name == 'Hand Sanitizer' || p.name == 'Dishwash Gel'
-                          ? '${p.brand} ${p.name}'
-                          : p.name,
-                      style: const TextStyle(fontSize: 12),
+                      item.name == 'Hand Sanitizer' || item.name == 'Dishwash Gel'
+                          ? '${item.brand} ${item.name}'
+                          : item.name,
+                      style: TextStyle(fontSize: 12, color: p.text),
                     ),
-                    backgroundColor: Colors.white.withValues(alpha: 0.09),
-                    side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-                    onPressed: cart.locked ? null : () => onScan(p.code),
+                    backgroundColor: p.inputFill,
+                    side: BorderSide(color: p.cardBorder),
+                    onPressed: cart.locked ? null : () => onScan(item.code),
                   ),
               ],
             ),
@@ -846,14 +1005,14 @@ class _HomeState extends State<Home> {
       if (cart.lines.isEmpty)
         Glass(
           padding: const EdgeInsets.all(20),
-          child: const Row(
+          child: Row(
             children: [
-              Icon(CupertinoIcons.barcode, size: 28, color: C.mistMuted),
-              SizedBox(width: 14),
+              Icon(CupertinoIcons.barcode, size: 28, color: p.muted),
+              const SizedBox(width: 14),
               Expanded(
                 child: Text(
                   'Scan a product or tap a sample chip above to start your basket.',
-                  style: TextStyle(color: C.mistMuted, height: 1.4),
+                  style: TextStyle(color: p.muted, height: 1.4),
                 ),
               ),
             ],
@@ -862,29 +1021,31 @@ class _HomeState extends State<Home> {
       else ...[
         Row(
           children: [
-            const Text(
+            Text(
               'Basket items',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: C.mist),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: p.text),
             ),
             const Spacer(),
             Text(
-              'Swipe left or tap trash to delete',
-              style: const TextStyle(fontSize: 11.5, color: C.mistMuted),
+              'Swipe left or tap trash',
+              style: TextStyle(fontSize: 11.5, color: p.muted),
             ),
           ],
         ),
         const SizedBox(height: 10),
-        for (final (p, qty) in cart.lines) _basketRow(p, qty),
+        for (final (idx, line) in cart.lines.indexed)
+          FadeSlideIn(delayMs: (idx * 35).clamp(0, 140), child: _basketRow(line.$1, line.$2)),
       ],
     ];
   }
 
   List<Widget> offerView() {
+    final p = Palette.of(context);
     final cats = ['All', ...Cart.categories];
     final filtered = Cart.offersInCategory(selectedCategory);
     final grouped = <String, List<Product>>{};
-    for (final p in filtered) {
-      grouped.putIfAbsent(p.category, () => []).add(p);
+    for (final prod in filtered) {
+      grouped.putIfAbsent(prod.category, () => []).add(prod);
     }
 
     return [
@@ -895,6 +1056,7 @@ class _HomeState extends State<Home> {
       SizedBox(
         height: 42,
         child: ListView.separated(
+          physics: const BouncingScrollPhysics(),
           scrollDirection: Axis.horizontal,
           itemCount: cats.length,
           separatorBuilder: (_, __) => const SizedBox(width: 8),
@@ -922,28 +1084,23 @@ class _HomeState extends State<Home> {
               const SizedBox(width: 8),
               Text(
                 entry.key,
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: C.mist),
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: p.text),
               ),
               const SizedBox(width: 8),
-              GlassBadge(
-                text: '${entry.value.length} offers',
-                color: C.apricot,
-              ),
+              GlassBadge(text: '${entry.value.length} offers'),
             ],
           ),
         ),
-        for (final p in entry.value)
+        for (final prod in entry.value)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Glass(
-              radius: 26,
-              tint: p.pairs != null && cart.find(p.pairs!) != null && cart.lines.any((l) => l.$1.code == p.pairs)
-                  ? C.mint
-                  : null,
+              radius: 24,
+              tint: prod.pairs != null && cart.lines.any((l) => l.$1.code == prod.pairs) ? p.mint : null,
               padding: const EdgeInsets.all(14),
               child: Row(
                 children: [
-                  Text(p.emoji, style: const TextStyle(fontSize: 32)),
+                  Text(prod.emoji, style: const TextStyle(fontSize: 30)),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -953,40 +1110,43 @@ class _HomeState extends State<Home> {
                           children: [
                             Flexible(
                               child: Text(
-                                p.name,
+                                prod.name,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: C.mist),
+                                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: p.text),
                               ),
                             ),
                             const SizedBox(width: 6),
-                            GlassBadge(text: '${p.off}% OFF', color: C.mint),
+                            GlassBadge(text: '${prod.off}% OFF', color: p.mint),
                           ],
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${p.brand} · ${p.unit}',
-                          style: const TextStyle(fontSize: 12, color: C.mistMuted),
+                          '${prod.brand} · ${prod.unit}',
+                          style: TextStyle(fontSize: 12, color: p.muted),
                         ),
                         const SizedBox(height: 4),
                         Row(
                           children: [
                             Text(
-                              rupees(p.net),
-                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: C.mint),
+                              rupees(prod.net),
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: p.mint),
                             ),
                             const SizedBox(width: 8),
                             Text(
-                              rupees(p.price),
-                              style: const TextStyle(
+                              rupees(prod.price),
+                              style: TextStyle(
                                 fontSize: 12,
-                                color: C.mistMuted,
+                                color: p.muted,
                                 decoration: TextDecoration.lineThrough,
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Text(
-                              'Save ${rupees(p.saving)}',
-                              style: const TextStyle(fontSize: 11.5, color: C.apricot, fontWeight: FontWeight.w600),
+                            Flexible(
+                              child: Text(
+                                'Save ${rupees(prod.saving)}',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 11.5, color: p.muted, fontWeight: FontWeight.w600),
+                              ),
                             ),
                           ],
                         ),
@@ -996,16 +1156,16 @@ class _HomeState extends State<Home> {
                   const SizedBox(width: 8),
                   FilledButton(
                     style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white.withValues(alpha: 0.14),
-                      foregroundColor: C.mist,
+                      backgroundColor: p.isDark ? Colors.white.withValues(alpha: 0.14) : p.primary,
+                      foregroundColor: p.isDark ? p.text : p.onPrimary,
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       minimumSize: const Size(0, 38),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16),
-                        side: BorderSide(color: Colors.white.withValues(alpha: 0.28)),
+                        side: BorderSide(color: p.cardBorder),
                       ),
                     ),
-                    onPressed: cart.locked ? null : () => onScan(p.code),
+                    onPressed: cart.locked ? null : () => onScan(prod.code),
                     child: const Text('+ Add', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
                   ),
                 ],
@@ -1017,11 +1177,12 @@ class _HomeState extends State<Home> {
   }
 
   List<Widget> checkoutView() {
+    final p = Palette.of(context);
     final status = cart.status;
     return [
       _title('Checkout', subtitle: 'Order ${cart.orderId} · Verified supermarket checkout'),
       Glass(
-        radius: 30,
+        radius: 28,
         elevated: true,
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -1029,37 +1190,37 @@ class _HomeState extends State<Home> {
           children: [
             Row(
               children: [
-                const Text('Subtotal', style: TextStyle(color: C.mistMuted)),
+                Text('Subtotal', style: TextStyle(color: p.muted)),
                 const Spacer(),
-                Text(rupees(cart.subtotal), style: const TextStyle(color: C.mist)),
+                Text(rupees(cart.subtotal), style: TextStyle(color: p.text)),
               ],
             ),
             const SizedBox(height: 6),
             Row(
               children: [
-                const Text('Total savings', style: TextStyle(color: C.mint)),
+                Text('Total savings', style: TextStyle(color: p.mint)),
                 const Spacer(),
-                Text('-${rupees(cart.saved)}', style: const TextStyle(color: C.mint, fontWeight: FontWeight.w700)),
+                Text('-${rupees(cart.saved)}', style: TextStyle(color: p.mint, fontWeight: FontWeight.w700)),
               ],
             ),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Divider(color: Colors.white.withValues(alpha: 0.14), height: 1),
+              child: Divider(color: p.divider, height: 1),
             ),
             Row(
               children: [
-                const Text('To pay', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                Text('To pay', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: p.text)),
                 const Spacer(),
-                Text(
-                  rupees(cart.total),
-                  style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: C.mist),
+                AnimatedRupees(
+                  paise: cart.total,
+                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: p.text),
                 ),
               ],
             ),
             const SizedBox(height: 4),
             Text(
               '${cart.count} ${cart.count == 1 ? 'item' : 'items'} in basket',
-              style: const TextStyle(fontSize: 12.5, color: C.mistMuted),
+              style: TextStyle(fontSize: 12.5, color: p.muted),
             ),
           ],
         ),
@@ -1072,22 +1233,22 @@ class _HomeState extends State<Home> {
       const SizedBox(height: 14),
       if (cart.count > 0 || status != OrderStatus.shopping)
         Glass(
-          radius: 24,
-          tint: C.rose,
+          radius: 22,
+          tint: p.rose,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Row(
             children: [
-              const Icon(CupertinoIcons.trash_fill, color: C.rose, size: 19),
+              Icon(CupertinoIcons.trash_fill, color: p.rose, size: 19),
               const SizedBox(width: 10),
-              const Expanded(
+              Expanded(
                 child: Text(
                   'Reset checkout & delete all basket items',
-                  style: TextStyle(fontSize: 13, color: C.mist, fontWeight: FontWeight.w600),
+                  style: TextStyle(fontSize: 13, color: p.text, fontWeight: FontWeight.w600),
                 ),
               ),
               TextButton(
                 onPressed: _confirmResetCheckout,
-                child: const Text('Reset', style: TextStyle(color: C.rose, fontWeight: FontWeight.w800)),
+                child: Text('Reset', style: TextStyle(color: p.rose, fontWeight: FontWeight.w800)),
               ),
             ],
           ),
@@ -1095,283 +1256,307 @@ class _HomeState extends State<Home> {
     ];
   }
 
-  Widget _checkoutShoppingCard() => Glass(
-        radius: 28,
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Row(
-              children: [
-                Icon(CupertinoIcons.shield_lefthalf_fill, color: C.apricot, size: 22),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Ready for staff verification?',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Requesting checkout locks your basket. A supermarket staff member checks all items and enters their password to unlock the payment QR code.',
-              style: TextStyle(color: C.mistMuted, fontSize: 13.5, height: 1.4),
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: C.apricot,
-                foregroundColor: C.ink,
-                minimumSize: const Size.fromHeight(54),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-              ),
-              onPressed: cart.count == 0
-                  ? null
-                  : () {
-                      HapticFeedback.mediumImpact();
-                      cart.requestCheckout();
-                    },
-              icon: const Icon(CupertinoIcons.lock_fill, size: 19),
-              label: const Text('Request Checkout', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            ),
-          ],
-        ),
-      );
-
-  Widget _checkoutStaffVerifyCard() => Glass(
-        radius: 28,
-        tint: C.apricot,
-        elevated: true,
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Row(
-              children: [
-                Icon(CupertinoIcons.lock_shield_fill, color: C.apricot, size: 22),
-                SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Staff Verification Required',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Staff member: verify every physical item matches the list below, then enter your password to reveal the payment QR code.',
-              style: TextStyle(color: C.mistMuted, fontSize: 13, height: 1.4),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.22),
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Column(
-                children: [
-                  for (final (p, qty) in cart.lines)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Row(
-                        children: [
-                          Text('${p.emoji}  ${p.brand} ${p.name}', style: const TextStyle(fontSize: 13)),
-                          const Spacer(),
-                          Text('×$qty', style: const TextStyle(fontWeight: FontWeight.w700, color: C.mint)),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: staffPwdCtrl,
-              obscureText: true,
-              keyboardType: TextInputType.number,
-              style: const TextStyle(fontSize: 17, letterSpacing: 4, color: C.mist),
-              onChanged: (_) {
-                if (staffError != null) setState(() => staffError = null);
-              },
-              onSubmitted: (_) => _verifyStaffPassword(),
-              decoration: InputDecoration(
-                prefixIcon: const Icon(CupertinoIcons.padlock_solid, color: C.apricot, size: 20),
-                hintText: 'Staff password (demo: ${Cart.demoStaffPassword})',
-                hintStyle: const TextStyle(fontSize: 13.5, letterSpacing: 0, color: Colors.white54),
-                filled: true,
-                fillColor: Colors.white.withValues(alpha: 0.09),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.25)),
+  Widget _checkoutShoppingCard() {
+    final p = Palette.of(context);
+    return Glass(
+      radius: 26,
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(CupertinoIcons.shield_lefthalf_fill, color: p.text, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Ready for staff verification?',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: p.text),
                 ),
               ),
-            ),
-            if (staffError != null) ...[
-              const SizedBox(height: 8),
-              Text(staffError!, style: const TextStyle(color: C.rose, fontSize: 12.5)),
             ],
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: C.mint,
-                foregroundColor: C.ink,
-                minimumSize: const Size.fromHeight(52),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-              ),
-              onPressed: _verifyStaffPassword,
-              icon: const Icon(CupertinoIcons.qrcode, size: 20),
-              label: const Text('Verify & Show QR Code', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Requesting checkout locks your basket. A supermarket staff member checks all items and enters their password to unlock the payment QR code.',
+            style: TextStyle(color: p.muted, fontSize: 13.5, height: 1.4),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: p.primary,
+              foregroundColor: p.onPrimary,
+              minimumSize: const Size.fromHeight(54),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
             ),
-            const SizedBox(height: 8),
-            TextButton(
-              onPressed: () {
-                staffPwdCtrl.clear();
-                setState(() => staffError = null);
-                cart.cancelCheckout();
-              },
-              child: const Text('Cancel checkout & edit basket', style: TextStyle(color: C.mistMuted)),
-            ),
-          ],
-        ),
-      );
+            onPressed: cart.count == 0
+                ? null
+                : () {
+                    HapticFeedback.mediumImpact();
+                    cart.requestCheckout();
+                  },
+            icon: const Icon(CupertinoIcons.lock_fill, size: 19),
+            label: const Text('Request Checkout', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+  }
 
-  Widget _checkoutQrCard() => Glass(
-        radius: 30,
-        tint: C.mint,
-        elevated: true,
-        padding: const EdgeInsets.all(22),
-        child: Column(
-          children: [
-            const GlassBadge(
-              text: 'Verified by Staff',
-              color: C.mint,
-              icon: CupertinoIcons.checkmark_seal_fill,
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Scan to pay ${rupees(cart.total)}',
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: C.mist),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'UPI ID: ${Cart.merchantUpiId} · ${cart.orderId}',
-              style: const TextStyle(fontSize: 12.5, color: C.mistMuted),
-            ),
-            const SizedBox(height: 18),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(color: C.mint.withValues(alpha: 0.25), blurRadius: 24, spreadRadius: -2),
-                ],
-              ),
-              child: QrImageView(
-                data: cart.upiUri,
-                size: 210,
-                backgroundColor: Colors.white,
-                eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.circle, color: C.ink),
-                dataModuleStyle: const QrDataModuleStyle(
-                  dataModuleShape: QrDataModuleShape.circle,
-                  color: C.ink,
+  Widget _checkoutStaffVerifyCard() {
+    final p = Palette.of(context);
+    return Glass(
+      radius: 26,
+      elevated: true,
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(CupertinoIcons.lock_shield_fill, color: p.text, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Staff Verification Required',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: p.text),
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Staff member: verify every physical item matches the list below, then enter your password to reveal the payment QR code.',
+            style: TextStyle(color: p.muted, fontSize: 13, height: 1.4),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: p.inputFill,
+              borderRadius: BorderRadius.circular(18),
             ),
-            const SizedBox(height: 14),
-            const Text(
-              'Scan with GPay, PhonePe, or Paytm on your phone, or pay cash at the counter.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12.5, color: C.mistMuted, height: 1.4),
-            ),
-            const SizedBox(height: 16),
-            Row(
+            child: Column(
               children: [
-                Expanded(
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: C.mint,
-                      foregroundColor: C.ink,
-                      minimumSize: const Size.fromHeight(50),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                for (final (prod, qty) in cart.lines)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${prod.emoji}  ${prod.brand} ${prod.name}',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 13, color: p.text),
+                          ),
+                        ),
+                        Text('×$qty', style: TextStyle(fontWeight: FontWeight.w700, color: p.mint)),
+                      ],
                     ),
-                    onPressed: () {
-                      HapticFeedback.mediumImpact();
-                      cart.markPaid('UPI');
-                    },
-                    icon: const Icon(CupertinoIcons.checkmark_alt_circle_fill, size: 18),
-                    label: const Text('UPI Paid', style: TextStyle(fontWeight: FontWeight.w800)),
                   ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: C.apricot,
-                      foregroundColor: C.ink,
-                      minimumSize: const Size.fromHeight(50),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                    ),
-                    onPressed: () {
-                      HapticFeedback.mediumImpact();
-                      cart.markPaid('Cash');
-                    },
-                    icon: const Icon(CupertinoIcons.money_dollar_circle_fill, size: 18),
-                    label: const Text('Cash Paid', style: TextStyle(fontWeight: FontWeight.w800)),
-                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: staffPwdCtrl,
+            obscureText: true,
+            keyboardType: TextInputType.number,
+            style: TextStyle(fontSize: 17, letterSpacing: 4, color: p.text),
+            onChanged: (_) {
+              if (staffError != null) setState(() => staffError = null);
+            },
+            onSubmitted: (_) => _verifyStaffPassword(),
+            decoration: InputDecoration(
+              prefixIcon: Icon(CupertinoIcons.padlock_solid, color: p.text, size: 20),
+              hintText: 'Staff password (demo: ${Cart.demoStaffPassword})',
+              hintStyle: TextStyle(fontSize: 13.5, letterSpacing: 0, color: p.muted),
+              filled: true,
+              fillColor: p.inputFill,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(18),
+                borderSide: BorderSide(color: p.inputBorder),
+              ),
+            ),
+          ),
+          if (staffError != null) ...[
+            const SizedBox(height: 8),
+            Text(staffError!, style: TextStyle(color: p.rose, fontSize: 12.5)),
+          ],
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: p.primary,
+              foregroundColor: p.onPrimary,
+              minimumSize: const Size.fromHeight(52),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
+            onPressed: _verifyStaffPassword,
+            icon: const Icon(CupertinoIcons.qrcode, size: 20),
+            label: const Text('Verify & Show QR Code', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: () {
+              staffPwdCtrl.clear();
+              setState(() => staffError = null);
+              cart.cancelCheckout();
+            },
+            child: Text('Cancel checkout & edit basket', style: TextStyle(color: p.muted)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _checkoutQrCard() {
+    final p = Palette.of(context);
+    return Glass(
+      radius: 28,
+      tint: p.mint,
+      elevated: true,
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        children: [
+          GlassBadge(
+            text: 'Verified by Staff',
+            color: p.mint,
+            icon: CupertinoIcons.checkmark_seal_fill,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'Scan to pay ${rupees(cart.total)}',
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: p.text),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'UPI ID: ${Cart.merchantUpiId} · ${cart.orderId}',
+            style: TextStyle(fontSize: 12.5, color: p.muted),
+          ),
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: Colors.black.withValues(alpha: 0.08)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: p.isDark ? 0.25 : 0.08),
+                  blurRadius: 20,
+                  offset: const Offset(0, 6),
                 ),
               ],
             ),
-          ],
-        ),
-      );
-
-  Widget _checkoutReceiptCard() => Glass(
-        radius: 30,
-        tint: C.mint,
-        elevated: true,
-        padding: const EdgeInsets.all(22),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Center(child: Icon(CupertinoIcons.checkmark_seal_fill, size: 52, color: C.mint)),
-            const SizedBox(height: 10),
-            const Text(
-              'Payment Complete',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Paid ${rupees(cart.total)} via ${cart.paymentMethod} · Saved ${rupees(cart.saved)}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: C.mint, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Order ${cart.orderId} · Customer ${cart.customerPhone}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12.5, color: C.mistMuted),
-            ),
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              style: FilledButton.styleFrom(
-                backgroundColor: C.mist,
-                foregroundColor: C.ink,
-                minimumSize: const Size.fromHeight(52),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            child: QrImageView(
+              data: cart.upiUri,
+              size: 205,
+              backgroundColor: Colors.white,
+              eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.circle, color: C.ink),
+              dataModuleStyle: const QrDataModuleStyle(
+                dataModuleShape: QrDataModuleShape.circle,
+                color: C.ink,
               ),
-              onPressed: () {
-                HapticFeedback.mediumImpact();
-                cart.logout();
-              },
-              icon: const Icon(CupertinoIcons.person_crop_circle_badge_plus, size: 20),
-              label: const Text('Done & New Shopper', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
             ),
-          ],
-        ),
-      );
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Scan with GPay, PhonePe, or Paytm on your phone, or pay cash at the counter.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12.5, color: p.muted, height: 1.4),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.primary,
+                    foregroundColor: p.onPrimary,
+                    minimumSize: const Size.fromHeight(50),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                  ),
+                  onPressed: () {
+                    HapticFeedback.mediumImpact();
+                    cart.markPaid('UPI');
+                  },
+                  icon: const Icon(CupertinoIcons.checkmark_alt_circle_fill, size: 18),
+                  label: const Text('UPI Paid', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.inputFill,
+                    foregroundColor: p.text,
+                    minimumSize: const Size.fromHeight(50),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      side: BorderSide(color: p.cardBorder),
+                    ),
+                  ),
+                  onPressed: () {
+                    HapticFeedback.mediumImpact();
+                    cart.markPaid('Cash');
+                  },
+                  icon: const Icon(CupertinoIcons.money_dollar_circle_fill, size: 18),
+                  label: const Text('Cash Paid', style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _checkoutReceiptCard() {
+    final p = Palette.of(context);
+    return Glass(
+      radius: 28,
+      tint: p.mint,
+      elevated: true,
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(child: Icon(CupertinoIcons.checkmark_seal_fill, size: 52, color: p.mint)),
+          const SizedBox(height: 10),
+          Text(
+            'Payment Complete',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: p.text),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Paid ${rupees(cart.total)} via ${cart.paymentMethod} · Saved ${rupees(cart.saved)}',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: p.mint, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Order ${cart.orderId} · Customer ${cart.customerPhone}',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12.5, color: p.muted),
+          ),
+          const SizedBox(height: 18),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: p.primary,
+              foregroundColor: p.onPrimary,
+              minimumSize: const Size.fromHeight(52),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            ),
+            onPressed: () {
+              HapticFeedback.mediumImpact();
+              cart.logout();
+            },
+            icon: const Icon(CupertinoIcons.person_crop_circle_badge_plus, size: 20),
+            label: const Text('Done & New Shopper', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800)),
+          ),
+        ],
+      ),
+    );
+  }
 }

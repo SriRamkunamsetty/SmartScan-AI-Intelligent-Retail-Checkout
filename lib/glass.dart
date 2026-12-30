@@ -1,32 +1,143 @@
-import 'dart:math' as math;
 import 'dart:ui';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'store.dart';
 
-/// "Ink orchid" palette tuned for iOS 27 Fluid Liquid Glass.
+/// Backward-compatible base tokens (used for QR ink and static references).
 class C {
-  static const ink = Color(0xFF0D091D);
-  static const inkSoft = Color(0xFF171130);
-  static const iris = Color(0xFF8E7BFF);
-  static const orchid = Color(0xFFC47BFF);
-  static const apricot = Color(0xFFFFA36C);
-  static const mint = Color(0xFF5EE8BE);
-  static const sky = Color(0xFF66C7FF);
-  static const rose = Color(0xFFFF6B8B);
-  static const mist = Color(0xFFF5F2FF);
-  static const mistMuted = Color(0xFFB9B1D6);
+  static const ink = Color(0xFF09090B);
+  static const inkMid = Color(0xFF111114);
+  static const inkSoft = Color(0xFF18181C);
+  static const iris = Color(0xFFE4E4E7);
+  static const orchid = Color(0xFFFFFFFF);
+  static const apricot = Color(0xFFFFFFFF);
+  static const mint = Color(0xFF4ADE80);
+  static const rose = Color(0xFFF87171);
+  static const mist = Color(0xFFF5F3FF);
+  static const mistMuted = Color(0xFFA1A1AA);
 }
 
-/// Multi-layered iOS 27 Fluid Liquid Glass panel with specular top sheen and glowing rim.
+/// Adaptive monochrome White (Light) & Obsidian (Dark) palette driven by mobile theme.
+class Palette {
+  const Palette._({
+    required this.isDark,
+    required this.bgTop,
+    required this.bgMid,
+    required this.bgBottom,
+    required this.vignette,
+    required this.surface,
+    required this.cardBorder,
+    required this.cardGrad,
+    required this.text,
+    required this.muted,
+    required this.primary,
+    required this.onPrimary,
+    required this.inputFill,
+    required this.inputBorder,
+    required this.divider,
+    required this.mint,
+    required this.rose,
+    required this.fogBase,
+    required this.shadowColor,
+    required this.overlayStyle,
+  });
+
+  final bool isDark;
+  final Color bgTop;
+  final Color bgMid;
+  final Color bgBottom;
+  final Color vignette;
+  final Color surface;
+  final Color cardBorder;
+  final List<Color> cardGrad;
+  final Color text;
+  final Color muted;
+  final Color primary;
+  final Color onPrimary;
+  final Color inputFill;
+  final Color inputBorder;
+  final Color divider;
+  final Color mint;
+  final Color rose;
+  final Color fogBase;
+  final Color shadowColor;
+  final SystemUiOverlayStyle overlayStyle;
+
+  static const dark = Palette._(
+    isDark: true,
+    bgTop: Color(0xFF141417),
+    bgMid: Color(0xFF0C0C0E),
+    bgBottom: Color(0xFF08080A),
+    vignette: Color(0x14FFFFFF),
+    surface: Color(0xFF18181C),
+    cardBorder: Color(0x1FFFFFFF),
+    cardGrad: [Color(0x16FFFFFF), Color(0x0CFFFFFF), Color(0x08FFFFFF)],
+    text: Color(0xFFF6F6F9),
+    muted: Color(0xFFA1A1AA),
+    primary: Color(0xFFF5F3FF),
+    onPrimary: Color(0xFF09090B),
+    inputFill: Color(0x12FFFFFF),
+    inputBorder: Color(0x28FFFFFF),
+    divider: Color(0x24FFFFFF),
+    mint: Color(0xFF4ADE80),
+    rose: Color(0xFFF87171),
+    fogBase: Color(0xFF09090B),
+    shadowColor: Color(0x5C000000),
+    overlayStyle: SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: Brightness.dark,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarIconBrightness: Brightness.light,
+    ),
+  );
+
+  static const light = Palette._(
+    isDark: false,
+    bgTop: Color(0xFFFFFFFF),
+    bgMid: Color(0xFFF5F5F7),
+    bgBottom: Color(0xFFECECF0),
+    vignette: Color(0xFFFFFFFF),
+    surface: Color(0xFFFFFFFF),
+    cardBorder: Color(0x16000000),
+    cardGrad: [Color(0xF5FFFFFF), Color(0xEBFFFFFF), Color(0xE0F9F9FC)],
+    text: Color(0xFF09090B),
+    muted: Color(0xFF63636B),
+    primary: Color(0xFF09090B),
+    onPrimary: Color(0xFFFFFFFF),
+    inputFill: Color(0x0B000000),
+    inputBorder: Color(0x1F000000),
+    divider: Color(0x1A000000),
+    mint: Color(0xFF059669),
+    rose: Color(0xFFDC2626),
+    fogBase: Color(0xFFF1F1F4),
+    shadowColor: Color(0x1A000000),
+    overlayStyle: SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.dark,
+      statusBarBrightness: Brightness.light,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarIconBrightness: Brightness.dark,
+    ),
+  );
+
+  static Palette of(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark ? dark : light;
+}
+
+/// Ultra-smooth adaptive monochrome surface panel.
+/// Zero per-card BackdropFilter inside lists = silky 120 Hz scrolling in both modes.
 class Glass extends StatelessWidget {
   const Glass({
     super.key,
     required this.child,
-    this.radius = 28,
+    this.radius = 24,
     this.padding = const EdgeInsets.all(16),
     this.tint,
-    this.blur = 20,
+    this.blur = 16,
+    this.useBlur = false,
     this.elevated = false,
-    this.borderAlpha = 0.24,
   });
 
   final Widget child;
@@ -34,138 +145,111 @@ class Glass extends StatelessWidget {
   final EdgeInsets padding;
   final Color? tint;
   final double blur;
+  final bool useBlur;
   final bool elevated;
-  final double borderAlpha;
 
   @override
   Widget build(BuildContext context) {
-    final accent = tint ?? Colors.white;
+    final p = Palette.of(context);
+    final isAccent = tint != null;
+    final borderColor = isAccent ? tint!.withValues(alpha: p.isDark ? 0.30 : 0.34) : p.cardBorder;
     final br = BorderRadius.circular(radius);
+
+    final inner = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        borderRadius: br,
+        border: Border.all(color: borderColor, width: 0.9),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          stops: const [0.0, 0.5, 1.0],
+          colors: isAccent
+              ? p.isDark
+                  ? [
+                      tint!.withValues(alpha: 0.12),
+                      const Color(0xFF141418).withValues(alpha: 0.90),
+                      const Color(0xFF101013).withValues(alpha: 0.92),
+                    ]
+                  : [
+                      tint!.withValues(alpha: 0.08),
+                      Colors.white.withValues(alpha: 0.96),
+                      tint!.withValues(alpha: 0.04),
+                    ]
+              : p.cardGrad,
+        ),
+      ),
+      child: child,
+    );
+
+    final content = useBlur
+        ? ClipRRect(
+            borderRadius: br,
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+              child: inner,
+            ),
+          )
+        : inner;
+
+    if (!elevated && p.isDark) return content;
 
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: br,
-        boxShadow: elevated
-            ? [
-                BoxShadow(
-                  color: (tint ?? Colors.black).withValues(alpha: tint != null ? 0.22 : 0.34),
-                  blurRadius: 28,
-                  spreadRadius: -4,
-                  offset: const Offset(0, 12),
-                ),
-              ]
-            : null,
-      ),
-      child: ClipRRect(
-        borderRadius: br,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              borderRadius: br,
-              border: Border.all(
-                color: accent.withValues(alpha: tint != null ? 0.42 : borderAlpha),
-                width: 1.0,
-              ),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                stops: const [0.0, 0.35, 1.0],
-                colors: [
-                  accent.withValues(alpha: tint != null ? 0.22 : 0.21),
-                  Colors.white.withValues(alpha: tint != null ? 0.09 : 0.08),
-                  Colors.white.withValues(alpha: 0.04),
-                ],
-              ),
-            ),
-            child: child,
+        boxShadow: [
+          BoxShadow(
+            color: p.shadowColor,
+            blurRadius: p.isDark ? 24 : 18,
+            spreadRadius: p.isDark ? -6 : -4,
+            offset: Offset(0, p.isDark ? 10 : 6),
           ),
-        ),
+        ],
       ),
+      child: content,
     );
   }
 }
 
-/// Fluid ambient colour fields behind the glass that stay anchored on all screen sizes.
-class Aurora extends StatefulWidget {
+/// Clean adaptive studio background (crisp white in light mode, obsidian in dark mode).
+class Aurora extends StatelessWidget {
   const Aurora({super.key});
 
   @override
-  State<Aurora> createState() => _AuroraState();
-}
-
-class _AuroraState extends State<Aurora> with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(seconds: 16))..repeat();
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  Widget _orb({required double size, required Color color}) => IgnorePointer(
-        child: Container(
-          width: size,
-          height: size,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: RadialGradient(
-              colors: [color.withValues(alpha: .52), color.withValues(alpha: .16), color.withValues(alpha: 0)],
-              stops: const [0.0, 0.48, 1.0],
-            ),
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return RepaintBoundary(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: const [0.0, 0.5, 1.0],
+            colors: [p.bgTop, p.bgMid, p.bgBottom],
           ),
         ),
-      );
-
-  @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: ColoredBox(
-        color: C.ink,
-        child: AnimatedBuilder(
-          animation: _ctrl,
-          builder: (context, _) {
-            final t = _ctrl.value * 2 * math.pi;
-            return Stack(
-              fit: StackFit.expand,
-              children: [
-                Positioned(
-                  left: -130 + 26 * math.sin(t),
-                  top: -90 + 18 * math.cos(t),
-                  child: _orb(size: 400, color: C.iris),
-                ),
-                Positioned(
-                  right: -150 + 24 * math.cos(t * 0.9),
-                  top: 210 + 36 * math.sin(t * 0.8),
-                  child: _orb(size: 430, color: C.apricot),
-                ),
-                Positioned(
-                  left: -90 + 30 * math.sin(t + 1.8),
-                  bottom: -110 + 22 * math.cos(t * 1.1),
-                  child: _orb(size: 410, color: C.mint),
-                ),
-                Positioned(
-                  right: -60 + 20 * math.cos(t + 2.4),
-                  bottom: 180 + 26 * math.sin(t),
-                  child: _orb(size: 280, color: C.orchid),
-                ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(0, -1.1),
+              radius: 1.0,
+              colors: [
+                p.vignette,
+                p.vignette.withValues(alpha: 0.03),
+                Colors.transparent,
               ],
-            );
-          },
+              stops: const [0.0, 0.45, 1.0],
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-/// Floating Liquid Glass pill navigation with a luminous spring-animated lens.
+/// Reference frosted PillNav over a soft bottom fog blur.
+/// - Dark mode: frosted dark capsule + crisp solid white-mist active pill (exact reference).
+/// - Light mode: frosted white capsule + crisp solid obsidian active pill.
 class PillNav extends StatelessWidget {
   const PillNav({
     super.key,
@@ -182,152 +266,218 @@ class PillNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
     final denom = items.length > 1 ? items.length - 1 : 1;
     final alignX = items.length > 1 ? -1 + 2 * index / denom : 0.0;
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
 
-    return Glass(
-      radius: 40,
-      padding: const EdgeInsets.all(6),
-      blur: 24,
-      elevated: true,
-      borderAlpha: 0.28,
-      child: SizedBox(
-        height: 60,
-        child: Material(
-          type: MaterialType.transparency,
-          child: Stack(
-            children: [
-              AnimatedAlign(
-                duration: const Duration(milliseconds: 420),
-                curve: Curves.easeOutBack,
-                alignment: Alignment(alignX, 0),
-                child: FractionallySizedBox(
-                  widthFactor: 1 / items.length,
-                  heightFactor: 1,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(34),
-                      gradient: const LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Color(0xFFFFFFFF), Color(0xFFE9E4FF)],
+    final capsuleBorder = p.isDark
+        ? Colors.white.withValues(alpha: 0.24)
+        : Colors.black.withValues(alpha: 0.10);
+    final capsuleGrad = p.isDark
+        ? [Colors.white.withValues(alpha: 0.16), Colors.white.withValues(alpha: 0.08)]
+        : [Colors.white.withValues(alpha: 0.84), Colors.white.withValues(alpha: 0.68)];
+    final activePill = p.isDark ? C.mist : const Color(0xFF09090B);
+    final activeFg = p.isDark ? C.ink : Colors.white;
+    final inactiveFg = p.isDark ? C.mist : const Color(0xFF27272A);
+
+    return Stack(
+      alignment: Alignment.bottomCenter,
+      children: [
+        // Smooth atmospheric fog scrim matching current mode.
+        Positioned.fill(
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0.0, 0.35, 0.72, 1.0],
+                  colors: [
+                    p.fogBase.withValues(alpha: 0.0),
+                    p.fogBase.withValues(alpha: p.isDark ? 0.45 : 0.55),
+                    p.fogBase.withValues(alpha: p.isDark ? 0.82 : 0.86),
+                    p.fogBase.withValues(alpha: 0.96),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(18, 20, 18, bottomInset > 0 ? bottomInset + 8 : 14),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(40),
+              boxShadow: p.isDark
+                  ? null
+                  : [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.10),
+                        blurRadius: 20,
+                        offset: const Offset(0, 8),
                       ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.white.withValues(alpha: 0.32),
-                          blurRadius: 14,
-                          spreadRadius: -2,
+                    ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(40),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                child: Container(
+                  height: 68,
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(40),
+                    border: Border.all(color: capsuleBorder, width: 1.0),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: capsuleGrad,
+                    ),
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: Stack(
+                      children: [
+                        AnimatedAlign(
+                          duration: const Duration(milliseconds: 280),
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment(alignX, 0),
+                          child: FractionallySizedBox(
+                            widthFactor: 1 / items.length,
+                            heightFactor: 1,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: activePill,
+                                borderRadius: BorderRadius.circular(34),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            for (final (i, item) in items.indexed)
+                              Expanded(
+                                child: Semantics(
+                                  button: true,
+                                  selected: i == index,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(34),
+                                    splashColor: inactiveFg.withValues(alpha: 0.08),
+                                    highlightColor: Colors.transparent,
+                                    onTap: () => onTap(i),
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Stack(
+                                          clipBehavior: Clip.none,
+                                          children: [
+                                            Icon(
+                                              item.$1,
+                                              color: i == index ? activeFg : inactiveFg,
+                                              size: 22,
+                                            ),
+                                            if ((badges[i] ?? 0) > 0)
+                                              Positioned(
+                                                right: -11,
+                                                top: -6,
+                                                child: Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                                  decoration: BoxDecoration(
+                                                    color: i == index ? activeFg : inactiveFg,
+                                                    borderRadius: BorderRadius.circular(10),
+                                                  ),
+                                                  child: Text(
+                                                    '${badges[i]}',
+                                                    style: TextStyle(
+                                                      fontSize: 9.5,
+                                                      fontWeight: FontWeight.w800,
+                                                      color: i == index ? activePill : (p.isDark ? C.ink : Colors.white),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          item.$2,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: i == index ? FontWeight.w600 : FontWeight.w500,
+                                            color: i == index ? activeFg : inactiveFg,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ],
                     ),
                   ),
                 ),
               ),
-              Row(
-                children: [
-                  for (final (i, item) in items.indexed)
-                    Expanded(
-                      child: Semantics(
-                        button: true,
-                        selected: i == index,
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(34),
-                          onTap: () => onTap(i),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  Icon(
-                                    item.$1,
-                                    color: i == index ? C.ink : C.mist,
-                                    size: 22,
-                                  ),
-                                  if ((badges[i] ?? 0) > 0)
-                                    Positioned(
-                                      right: -10,
-                                      top: -6,
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                                        decoration: BoxDecoration(
-                                          color: i == index ? C.iris : C.apricot,
-                                          borderRadius: BorderRadius.circular(10),
-                                        ),
-                                        child: Text(
-                                          '${badges[i]}',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w800,
-                                            color: i == index ? C.mist : C.ink,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                item.$2,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: i == index ? FontWeight.w700 : FontWeight.w500,
-                                  color: i == index ? C.ink : C.mistMuted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
+            ),
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// Compact adaptive pill badge for discounts, categories, and AI status.
+class GlassBadge extends StatelessWidget {
+  const GlassBadge({
+    super.key,
+    required this.text,
+    this.color,
+    this.icon,
+  });
+
+  final String text;
+  final Color? color;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final isMono = color == null;
+    final fg = isMono ? p.text : color!;
+    final bg = isMono
+        ? (p.isDark ? Colors.white.withValues(alpha: 0.10) : Colors.black.withValues(alpha: 0.06))
+        : color!.withValues(alpha: p.isDark ? 0.14 : 0.10);
+    final border = isMono
+        ? (p.isDark ? Colors.white.withValues(alpha: 0.22) : Colors.black.withValues(alpha: 0.14))
+        : color!.withValues(alpha: p.isDark ? 0.34 : 0.28);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 12, color: fg),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            text,
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// Compact pill badge used for discounts, categories, and AI status.
-class GlassBadge extends StatelessWidget {
-  const GlassBadge({
-    super.key,
-    required this.text,
-    this.color = C.mint,
-    this.icon,
-  });
-
-  final String text;
-  final Color color;
-  final IconData? icon;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.16),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: color.withValues(alpha: 0.42)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 12, color: color),
-              const SizedBox(width: 4),
-            ],
-            Text(
-              text,
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color),
-            ),
-          ],
-        ),
-      );
-}
-
-/// Luminous category filter pill for the Offers view.
+/// Clean adaptive category filter pill for the Offers view.
 class GlassChip extends StatelessWidget {
   const GlassChip({
     super.key,
@@ -344,24 +494,24 @@ class GlassChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = Palette.of(context);
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
         borderRadius: BorderRadius.circular(24),
         onTap: onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 240),
+          duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(24),
-            color: selected ? C.mist : Colors.white.withValues(alpha: 0.08),
+            color: selected
+                ? p.primary
+                : (p.isDark ? Colors.white.withValues(alpha: 0.06) : Colors.white.withValues(alpha: 0.85)),
             border: Border.all(
-              color: selected ? C.mist : Colors.white.withValues(alpha: 0.2),
+              color: selected ? p.primary : p.cardBorder,
             ),
-            boxShadow: selected
-                ? [BoxShadow(color: C.iris.withValues(alpha: 0.3), blurRadius: 12, spreadRadius: -2)]
-                : null,
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -370,8 +520,8 @@ class GlassChip extends StatelessWidget {
                 label,
                 style: TextStyle(
                   fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: selected ? C.ink : C.mist,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? p.onPrimary : p.text,
                 ),
               ),
               if (count != null) ...[
@@ -381,12 +531,126 @@ class GlassChip extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: selected ? C.iris : C.mint,
+                    color: selected ? p.onPrimary.withValues(alpha: 0.72) : p.muted,
                   ),
                 ),
               ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Smooth staggered fade + vertical glide micro-animation for cards and sections.
+class FadeSlideIn extends StatefulWidget {
+  const FadeSlideIn({
+    super.key,
+    required this.child,
+    this.delayMs = 0,
+    this.offsetY = 12,
+  });
+
+  final Widget child;
+  final int delayMs;
+  final double offsetY;
+
+  @override
+  State<FadeSlideIn> createState() => _FadeSlideInState();
+}
+
+class _FadeSlideInState extends State<FadeSlideIn> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _fade;
+  late final Animation<Offset> _slide;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 300));
+    final curved = CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic);
+    _fade = curved;
+    _slide = Tween<Offset>(
+      begin: Offset(0, widget.offsetY / 100),
+      end: Offset.zero,
+    ).animate(curved);
+
+    if (widget.delayMs <= 0) {
+      _ctrl.forward();
+    } else {
+      Future.delayed(Duration(milliseconds: widget.delayMs), () {
+        if (mounted) _ctrl.forward();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        opacity: _fade,
+        child: SlideTransition(position: _slide, child: widget.child),
+      );
+}
+
+/// Smoothly interpolates rupee amounts in paise when items are added, removed, or swapped.
+class AnimatedRupees extends StatelessWidget {
+  const AnimatedRupees({
+    super.key,
+    required this.paise,
+    required this.style,
+    this.prefix = '',
+  });
+
+  final int paise;
+  final TextStyle style;
+  final String prefix;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: paise.toDouble()),
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+        builder: (_, value, __) => Text('$prefix${rupees(value.round())}', style: style),
+      );
+}
+
+/// Animated rotating sun/moon theme toggle icon with zero dead taps.
+class ThemeToggleButton extends StatelessWidget {
+  const ThemeToggleButton({
+    super.key,
+    required this.onToggle,
+    this.size = 20,
+  });
+
+  final VoidCallback onToggle;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return IconButton(
+      visualDensity: VisualDensity.compact,
+      tooltip: p.isDark ? 'Switch to Light mode' : 'Switch to Dark mode',
+      onPressed: onToggle,
+      icon: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 260),
+        switchInCurve: Curves.easeOutBack,
+        switchOutCurve: Curves.easeInCubic,
+        transitionBuilder: (child, anim) => RotationTransition(
+          turns: Tween<double>(begin: 0.75, end: 1.0).animate(anim),
+          child: ScaleTransition(scale: anim, child: child),
+        ),
+        child: Icon(
+          p.isDark ? CupertinoIcons.sun_max_fill : CupertinoIcons.moon_fill,
+          key: ValueKey(p.isDark),
+          color: p.text,
+          size: size,
         ),
       ),
     );

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.png" width="110" alt="SmartScan AI Logo" />
+</p>
+
 # SmartScan AI – Intelligent Retail Checkout
 
 **SmartScan AI** is a smart-basket system for supermarkets. Each basket carries a mounted Android phone and a Bluetooth 2D barcode scanner. Customers scan items as they shop, view live prices, totals, savings, and relevant cart-based offers, and request checkout. An employee verifies the basket on a dashboard, after which the customer pays via **UPI QR** (from their own phone) or **cash at the counter**.
@@ -28,11 +32,19 @@
 
 ## App Screenshots
 
-Captured live on a physical **Android 16 (V2318, API 36)** device running Flutter `3.50.4` with Impeller (Vulkan):
+Captured live on a physical **Android 16 (V2318, API 36)** device running Flutter `3.50.4` with Impeller (Vulkan). The app automatically matches the phone's **Light** or **Dark** theme and supports instant one-tap toggling with smooth micro-animations.
 
-| Empty Basket | Scanned Items & Savings | Paired Offers | Checkout | Waiting for Staff |
+### Light Mode (Porcelain White)
+
+| Login (`OTP Soon`) | Basket + AI Swaps | Offers by Category | Staff Password Gate | Scannable UPI QR |
 | :---: | :---: | :---: | :---: | :---: |
-| <img src="screenshots/01_basket_empty.png" width="190" alt="Empty basket screen" /> | <img src="screenshots/02_basket_items.png" width="190" alt="Basket with scanned items and savings" /> | <img src="screenshots/03_offers.png" width="190" alt="Paired offers screen" /> | <img src="screenshots/04_checkout.png" width="190" alt="Checkout screen" /> | <img src="screenshots/05_checkout_locked.png" width="190" alt="Checkout locked waiting for staff" /> |
+| <img src="screenshots/01_login_light.png" width="170" alt="Light mode login" /> | <img src="screenshots/02_basket_ai_light.png" width="170" alt="Light mode basket and AI" /> | <img src="screenshots/03_offers_light.png" width="170" alt="Light mode offers" /> | <img src="screenshots/04_checkout_verify_light.png" width="170" alt="Staff password verification" /> | <img src="screenshots/05_checkout_qr_light.png" width="170" alt="Verified UPI QR code" /> |
+
+### Dark Mode (Obsidian + Reference Frosted `PillNav`)
+
+| Login (`OTP Soon`) | Basket + AI Swaps | Offers by Category |
+| :---: | :---: | :---: |
+| <img src="screenshots/06_login_dark.png" width="190" alt="Dark mode login" /> | <img src="screenshots/07_basket_ai_dark.png" width="190" alt="Dark mode basket and AI" /> | <img src="screenshots/08_offers_dark.png" width="190" alt="Dark mode offers with fog navbar" /> |
 
 ---
 
@@ -42,10 +54,10 @@ Status from the **27 December 2026** plan, updated with **30 December 2026** rep
 
 | Part | Completed | Pending |
 | :--- | :--- | :--- |
-| **Basket app (Flutter)** | Glass design (iOS 27 Fluid Liquid Glass), phone login screen *(demo verification — SMS OTP pending)*, pill nav with badges, cart with qty & **one-tap/swipe delete**, 5-category offers browser, **staff password verification → scannable UPI QR code**, cash payment & digital receipt, **reset checkout**, **Gemini AI basket analyzer + competing-brand swaps**, persistent scanner focus on Offers, compiled & running on Android 16 (V2318). | Connect to FastAPI backend, **integrate real SMS OTP**, camera scan backup, production merchant UPI ID, idle auto-logout timer |
+| **Basket app (Flutter)** | Adaptive **Light & Dark monochrome UI** (auto-matches mobile theme + instant rotating Sun/Moon toggle), custom **SmartScan AI logo & Android launcher icons**, silky 120 Hz micro-animations (`AnimatedRupees`, `FadeSlideIn`, `AnimatedSize`, smooth fog `PillNav`), phone login *(demo verification — SMS OTP pending)*, cart with qty & **one-tap/swipe delete**, 5-category offers browser, **staff password verification → scannable UPI QR code**, cash payment & digital receipt, **reset checkout**, **live Gemini 3.5 Flash-Lite basket recommendations + competing-brand swaps**, persistent scanner focus on Offers, verified on Android 16 (V2318). | Connect to FastAPI backend, **integrate real SMS OTP**, camera scan backup, production merchant UPI ID, idle auto-logout timer |
 | **Backend (FastAPI)** *(not yet in this repo)* | Products, checkout, approve, reject, mark paid, UPI link. API flow tested | Customer OTP login, employee accounts and roles, move from SQLite to Supabase (PostgreSQL), public deployment |
 | **Employee Dashboard** *(not yet in this repo)* | Queue, approve & reject, UPI or cash confirmation, products & offers, history (built in plain HTML/JS) | Test in a browser with staff; decide whether to migrate to React |
-| **AI features** | **Gemini 2.5 Flash REST integration** (`--dart-define=GEMINI_API_KEY=...` or session key) strictly grounded in catalogue JSON + offline smart engine fallback, competing-brand swap cards (e.g., PureGuard → ShieldFresh 25% off), inline Ask AI input, paired offers capped at 3 | Association-rule mining (Apriori / FP-Growth) from real purchase data, budget helper |
+| **AI features** | **Live Gemini 3.5 Flash-Lite REST integration** (`gemini-3.8-flash` fallback + offline grounded smart engine), **automatic top-offer recommendations** on empty basket, competing-brand swap cards (e.g., PureGuard → ShieldFresh 25% off), inline Ask AI input, paired offers capped at 3 | Association-rule mining (Apriori / FP-Growth) from real purchase data, budget helper |
 | **Hardware** | Scan field ready for a keyboard-mode (HID) scanner (`TextInputType.none` suppresses soft keyboard) | Buy & test Bluetooth 2D scanner, camera backup, basket phone holder |
 
 > Note: This repository currently contains the **Flutter basket app**, screenshots, and the project plan PDF. The app is **not yet connected** to the backend and uses sample catalog data.
@@ -353,13 +365,13 @@ Includes competing brands in **Personal Care** (`sanitizer`) and **Household** (
 
 ### Gemini AI Integration
 
-The Basket screen runs **SmartScan AI**, which analyzes every item in your basket against all categories and offers:
-- **Without an API key:** Uses the built-in grounded smart engine to surface competing-brand savings (e.g., scanning `PureGuard Sanitizer` suggests `ShieldFresh` at 25% off to save ₹30.00) and paired offers.
-- **With Gemini 2.5 Flash:** Pass your key at runtime (never commit API keys to git):
+The Basket screen runs **SmartScan AI**, which **automatically recommends the best products based on active offers** even on an empty basket, and dynamically analyzes every scanned item for competing-brand savings:
+- **Live Gemini (`gemini-3.5-flash-lite`, fallback `gemini-3.8-flash`):** Pass your key at build/run time (never commit API keys to git):
   ```bash
   flutter run --dart-define=GEMINI_API_KEY=your_gemini_api_key
   ```
   You can also tap the lock/shield icon on the **SmartScan AI** card in the app to enter a temporary **session-only** key.
+- **Offline / No-Key Fallback:** Uses the built-in grounded smart engine to surface top category deals and competing-brand swaps (e.g., scanning `PureGuard Sanitizer` suggests `ShieldFresh` at 25% off to save ₹30.00) so shopping and billing always work.
 
 ### Prerequisites & Running
 
