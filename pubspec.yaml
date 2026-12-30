@@ -8,6 +8,7 @@ dependencies:
   flutter:
     sdk: flutter
   http: ^1.7.0
+  mobile_scanner: ^7.5.1
   qr_flutter: ^4.1.0
 dev_dependencies:
   flutter_test:

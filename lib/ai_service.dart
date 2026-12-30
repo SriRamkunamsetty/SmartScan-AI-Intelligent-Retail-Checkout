@@ -34,17 +34,23 @@ class GeminiBasketAI {
     ('gemini-3.8-flash', 'Gemini 3.8 Flash'),
   ];
 
-  /// Automatically recommends the best products based on active offers and current basket.
+  /// Automatically recommends the best products based on active offers, current basket, and budget.
   static Future<AiInsight> analyzeBasket(Cart cart) async {
     final fallback = _localAnalysis(cart);
     if (!hasKey) return fallback;
 
+    final budgetNote = cart.budgetPaise == null
+        ? 'No budget limit set.'
+        : cart.isOverBudget
+            ? 'Customer budget is ${rupees(cart.budgetPaise!)} and they are OVER BUDGET by ${rupees(cart.total - cart.budgetPaise!)}. Prioritize cheaper competing-brand swaps to bring them back under budget.'
+            : 'Customer budget is ${rupees(cart.budgetPaise!)} with ${rupees(cart.budgetPaise! - cart.total)} remaining. Only recommend items that fit inside the remaining budget.';
+
     final prompt = cart.lines.isEmpty
-        ? 'The customer basket is empty. Recommend the top 3 best-value discounted products across different categories '
+        ? '$budgetNote The basket is empty. Recommend the top 3 best-value discounted products across different categories '
             'from the catalogue (mention exact brand, discount %, and final ₹ price). Keep it crisp, warm, and under 60 words.'
-        : 'Analyze this customer basket. First highlight any competing-brand offers in the same subcategory '
+        : '$budgetNote Analyze this customer basket. First highlight any competing-brand offers in the same subcategory '
             '(e.g., if they picked one sanitizer brand, recommend discounted sanitizer brands and exact ₹ savings). '
-            'Then suggest up to 2 best complementary or top-discount offers not already in the basket. '
+            'Then suggest up to 2 best complementary or affordable offers not already in the basket that respect the budget. '
             'Keep it friendly, concise, and under 65 words.';
 
     return _queryGemini(cart: cart, prompt: prompt, fallback: fallback);
@@ -156,12 +162,21 @@ class GeminiBasketAI {
   }
 
   static AiInsight _localAnalysis(Cart cart) {
+    final budgetPaise = cart.budgetPaise;
+    final remaining = budgetPaise == null ? null : budgetPaise - cart.total;
+
     if (cart.lines.isEmpty) {
-      final picks = topDeals()
+      final pool = remaining != null
+          ? (Cart.allDiscounted.where((p) => p.net <= remaining).toList()..sort((a, b) => b.off.compareTo(a.off)))
+          : topDeals();
+      final picks = (pool.isNotEmpty ? pool.take(3) : topDeals())
           .map((p) => '${p.brand} ${p.name} (${p.off}% off, ${rupees(p.net)})')
           .join(' • ');
+      final intro = remaining != null
+          ? 'Best deals within your ${rupees(budgetPaise!)} budget:'
+          : 'Top deals right now:';
       return AiInsight(
-        message: 'Top deals right now: $picks. Scan any item and I will compare brands automatically.',
+        message: '$intro $picks. Scan any item with your Bluetooth scanner to update totals automatically.',
         source: 'On-device smart engine',
       );
     }
@@ -169,6 +184,12 @@ class GeminiBasketAI {
     final swaps = cart.brandSwaps;
     final paired = cart.offers;
     final parts = <String>[];
+
+    if (cart.isOverBudget) {
+      parts.add('You are ${rupees(cart.total - budgetPaise!)} over your ${rupees(budgetPaise)} budget.');
+    } else if (cart.isNearBudget) {
+      parts.add('Close to your budget — ${rupees(remaining!)} left.');
+    }
 
     if (swaps.isNotEmpty) {
       final s = swaps.first;
@@ -179,21 +200,22 @@ class GeminiBasketAI {
     }
 
     if (paired.isNotEmpty) {
-      final p = paired.first;
-      parts.add(
-        'Pairs well: ${p.brand} ${p.name} (${p.category}) is ${p.off}% off at ${rupees(p.net)}.',
-      );
+      final fit = remaining == null ? paired : paired.where((p) => p.net <= remaining).toList();
+      if (fit.isNotEmpty) {
+        final p = fit.first;
+        parts.add('Fits nicely: ${p.brand} ${p.name} (${p.category}) is ${p.off}% off at ${rupees(p.net)}.');
+      }
     }
 
     if (parts.isEmpty) {
       final bestNotInCart = Cart.allDiscounted
-          .where((p) => cart.lines.every((l) => l.$1.code != p.code))
+          .where((p) => cart.lines.every((l) => l.$1.code != p.code) && (remaining == null || p.net <= remaining))
           .toList()
         ..sort((a, b) => b.off.compareTo(a.off));
       if (bestNotInCart.isNotEmpty) {
         final top = bestNotInCart.first;
         parts.add(
-          'Best extra deal: ${top.brand} ${top.name} in ${top.category} is ${top.off}% off at ${rupees(top.net)}.',
+          'Best extra deal${remaining != null ? ' under budget' : ''}: ${top.brand} ${top.name} in ${top.category} is ${top.off}% off at ${rupees(top.net)}.',
         );
       } else {
         parts.add('Great picks! Check the Offers tab to explore discounts across all 5 categories.');

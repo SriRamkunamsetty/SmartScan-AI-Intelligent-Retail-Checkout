@@ -130,23 +130,21 @@ The only item to purchase is the barcode scanner (assuming a spare Android phone
 ### Component Checklists
 
 **Basket App (Flutter)**
-- [x] Customer mobile number login screen *(demo verification now — **real SMS OTP pending** backend integration)*
-- [ ] Scanner status, with camera scan backup
-- [ ] Product details screen
-- [x] Cart with quantity change, **one-tap trash & swipe-to-delete removal**, total and savings *(local sample data)*
-- [x] **Offers screen with 5 category filter pills**, paired offers, **Gemini AI basket analyzer + competing-brand swap suggestions**, and inline Ask AI *(budget helper pending)*
-- [x] Checkout request, **staff password verification (`1234` demo PIN)**, and **Reset Checkout (clear all items)**
-- [x] **Scannable UPI QR code** (`qr_flutter`) and cash payment confirmation options
-- [x] Digital receipt screen, logout & cart clearing for the next shopper *(idle timeout pending)*
+- [x] **2-step mobile number & 6-digit OTP login UI** *(resend timer, validation; ready for Firebase Phone Auth — test code `123456` until `google-services.json` is linked)*
+- [x] **Scanner status badge + camera barcode backup** (`mobile_scanner` with torch toggle & viewfinder frame)
+- [x] **Product details modal sheet** (tap any item in Basket, Offers, or AI picks for brand, unit, barcode, MRP, description, cheaper competing brands, qty & delete)
+- [x] Cart with quantity change, **one-tap trash & swipe-to-delete removal**, **`OrderLine` price snapshots**, total and savings
+- [x] **Offers screen with 5 category filter pills**, paired offers, **live Gemini 3.5 Flash-Lite recommendations + competing-brand swaps**, Ask AI, and **Budget Helper** (limits + progress bar + alerts)
+- [x] Checkout request, **`REJECTED` state with staff remarks (hides QR)**, **Reset Checkout**, and **separated Customer vs. Demo Staff Console** (`--dart-define=DEMO_STAFF_PANEL=false` for production)
+- [x] **Scannable UPI QR code** (`qr_flutter`) with configurable `--dart-define=MERCHANT_UPI_ID=...` and cash payment flow
+- [x] **Digital receipt, receipt history + Copy Receipt, 2-min idle-timeout auto-logout** (15s warning), logout & cart clearing
 
-**Backend & Database (FastAPI, PostgreSQL)**
-- [ ] Customer and employee login with roles
-- [ ] Product lookup by barcode
-- [ ] Cart and bill calculation
-- [ ] Order states and checkout
-- [ ] Approve, reject, and mark-paid actions
-- [ ] UPI QR text and receipt
-- [ ] Database tables and sample products/offers
+**Backend & Database (Firebase: Auth + Cloud Firestore)**
+- [x] Production **`firestore.rules`** authored (RBAC custom claims, order state-machine rules, immutable `unitPricePaise` & audit logs, default deny)
+- [x] **`firebase/SETUP.md`** setup guide created
+- [ ] Link live Firebase project (`google-services.json` / `firebase_options.dart`) & enable Phone Auth SMS OTP
+- [ ] Deploy Cloud Functions server-side total calculation & Gemini API proxy
+- [ ] Seed `products`, `offers`, `baskets`, and `employees` collections in Firestore
 
 **Employee Dashboard (HTML/JS → React)**
 - [ ] Employee login
@@ -322,17 +320,24 @@ stateDiagram-v2
 
 ```text
 lib/
-├── main.dart        # App root, navigation shell, Basket, Offers, Checkout & QR views
-├── login_view.dart  # Initial customer phone login screen (SMS OTP planned)
-├── ai_service.dart  # Gemini 2.5 Flash REST client + grounded on-device fallback
-├── store.dart       # 19-item catalog (5 categories), paise math, Cart & order state
-└── glass.dart       # iOS 27 Fluid Liquid Glass (Glass, drifting Aurora, PillNav, GlassChip)
+├── main.dart                  # App root, navigation, Basket, Budget, Offers, Checkout, QR & Idle Logout
+├── login_view.dart            # 2-step Phone + 6-digit OTP verification (Firebase Phone Auth ready)
+├── ai_service.dart            # Gemini 3.5 Flash-Lite REST client + grounded on-device fallback
+├── camera_scanner_sheet.dart  # Camera barcode scan backup (mobile_scanner + torch)
+├── product_detail_sheet.dart  # Product details modal sheet + competing-brand swaps
+├── store.dart                 # 19-item catalog, OrderLine snapshots, ReceiptRecord, Cart & Budget state
+└── glass.dart                 # Adaptive Light/Dark palette, static studio canvas, PillNav & micro-animations
+firebase/
+└── SETUP.md                   # Step-by-step Firebase Auth + Firestore deployment guide
+firestore.rules                # Production RBAC & order state-machine Firestore Security Rules
+assets/
+└── logo.png                   # SmartScan AI monochrome brand icon (also installed in Android mipmaps)
 docs/
 └── SmartScan_AI_Project_and_Development_Plan.pdf
-screenshots/         # Real captures from Android 16 (V2318)
+screenshots/                   # Real Light & Dark captures from Android 16 (V2318)
 test/
-└── widget_test.dart # Unit tests for paise formatting, delete, AI swaps & staff QR gate
-android/             # Android runner configuration
+└── widget_test.dart           # Unit tests for paise formatting, delete, AI swaps & staff QR gate
+android/                       # Android runner configuration (CAMERA + INTERNET permissions)
 ```
 
 ### Sample Catalog (Prototype Data — 5 Categories)

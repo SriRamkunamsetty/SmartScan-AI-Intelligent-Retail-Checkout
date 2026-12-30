@@ -1,0 +1,796 @@
+rules_version = '2';
+
+// ===============================================================
+// SmartScan AI — Cloud Firestore Security Rules (Prototype)
+// ===============================================================
+//
+// SECURITY ARCHITECTURE NOTES:
+// - Authority is derived exclusively from Firebase Auth custom claims
+//   (`request.auth.token.role in ['employee', 'admin']`), never from
+//   client-writable Firestore documents.
+// - All monetary fields are integer paise (`is int`) to avoid floating-
+//   point rounding errors and match the Flutter app (`lib/store.dart`).
+// - PRODUCTION WARNING: Order totals (`subtotalPaise`, `totalPaise`,
+//   `savedPaise`) and `orders/{orderId}/items/{itemId}` price snapshots
+//   (`unitPricePaise`, `unitNetPaise`, `discountPercent`) should be
+//   computed and verified strictly server-side (Cloud Functions or the
+//   FastAPI backend using the Admin SDK) before broad production launch.
+//   Client-written totals and snapshots in these prototype rules are
+//   validated for type, range, internal arithmetic consistency, and
+//   immutability after creation, NOT re-derived from catalog documents.
+// - MIXED-CONTENT / PII NOTE: `customers/{uid}` grants read access to
+//   staff (`employee`/`admin`) for checkout support as specified. If you
+//   later want to hide contact PII (email/phone) from frontline staff,
+//   split private contact details into an owner-only subcollection.
+//
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: products/{barcode}
+// Document ID: barcode string (1..64 chars)
+// Fields:
+//   - barcode: string (optional, must match doc ID, immutable)
+//   - code: string (optional, must match doc ID, immutable)
+//   - name: string (required, 1..120 chars)
+//   - brand: string (required, 1..80 chars)
+//   - category: string (required, 1..60 chars)
+//   - subcategory: string (optional, 0..60 chars)
+//   - unit: string (optional, 0..40 chars)
+//   - emoji: string (optional, 0..16 chars)
+//   - pricePaise: int (required, 1..100000000)
+//   - off: int (required, 0..100) - discount percent
+//   - pairs: string | null (optional, 1..64 chars) - paired barcode
+//   - description: string (optional, 0..500 chars)
+//   - active: bool (optional)
+//   - imageUrl: string (optional, http/https URL, <= 500 chars)
+//   - createdAt: timestamp (optional, immutable)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: offers/{offerId}
+// Document ID: auto-ID or offer slug
+// Fields:
+//   - title: string (required, 1..120 chars)
+//   - description: string (optional, 0..500 chars)
+//   - barcode: string (optional, 1..64 chars)
+//   - targetBarcode: string (optional, 1..64 chars)
+//   - pairedBarcode: string (optional, 1..64 chars)
+//   - category: string (optional, 1..60 chars)
+//   - discountPercent: int (optional, 0..100)
+//   - off: int (optional, 0..100)
+//   - minQty: int (optional, 1..1000)
+//   - active: bool (required)
+//   - startsAt: timestamp (optional)
+//   - endsAt: timestamp (optional, > startsAt when both present)
+//   - createdAt: timestamp (optional, immutable)
+//   - updatedAt: timestamp (optional)
+//   - createdBy: string (optional, 1..128 chars, immutable)
+//
+// Collection: baskets/{basketId}
+// Document ID: basket identifier (1..64 chars)
+// Fields:
+//   - basketId: string (optional, must match doc ID, immutable)
+//   - deviceId: string (required, 1..128 chars) - mounted Android device ID
+//   - scannerId: string (optional, 1..128 chars) - Bluetooth HID scanner ID
+//   - label: string (optional, 1..60 chars)
+//   - activeOrderId: string | null (optional, 1..64 chars)
+//   - status: string (required, enum: AVAILABLE, IN_USE, MAINTENANCE, RETIRED)
+//   - assignedStoreId: string (optional, 1..64 chars)
+//   - createdAt: timestamp (optional, immutable)
+//   - updatedAt: timestamp (optional)
+//
+// Collection: orders/{orderId}
+// Document ID: order identifier (e.g. SS-123456)
+// Fields:
+//   - customerUid: string (required, 1..128 chars, immutable)
+//   - customerPhone: string (required, phone 7..20 chars, immutable)
+//   - basketId: string (required, 1..64 chars, immutable)
+//   - status: string (required, enum: CREATED, SHOPPING, CHECKOUT_REQUESTED,
+//       PENDING_VERIFICATION, APPROVED, REJECTED, PAYMENT_PENDING, PAID,
+//       COMPLETED, CANCELLED)
+//   - items: list (optional, max 100 entries; subcollection preferred)
+//   - subtotalPaise: int (required, 0..100000000)
+//   - totalPaise: int (required, 0..100000000, <= subtotalPaise)
+//   - savedPaise: int (required, 0..100000000, == subtotalPaise - totalPaise)
+//   - staffRemark: string | null (optional, 0..500 chars; staff-only write)
+//   - approvedBy: string | null (optional, 1..128 chars; staff-only write)
+//   - paidConfirmedBy: string | null (optional, 1..128 chars; staff-only write)
+//   - paymentMethod: string | null (optional, enum: UPI, Cash; staff-only write)
+//   - createdAt: timestamp (required, recent on create, immutable)
+//   - updatedAt: timestamp (required, recent on write, >= createdAt)
+//
+// Subcollection: orders/{orderId}/items/{itemId}
+// Document ID: barcode or line item ID
+// Fields:
+//   - barcode: string (required, 1..64 chars, immutable)
+//   - productCode: string (optional, 1..64 chars, immutable)
+//   - name: string (required, 1..120 chars)
+//   - brand: string (optional, 0..80 chars)
+//   - category: string (optional, 0..60 chars)
+//   - unit: string (optional, 0..40 chars)
+//   - qty: int (required, 1..999)
+//   - unitPricePaise: int (required, 0..100000000, immutable)
+//   - unitNetPaise: int (optional, 0..unitPricePaise, immutable)
+//   - discountPercent: int (required, 0..100, immutable)
+//   - lineSubtotalPaise: int (optional, == unitPricePaise * qty)
+//   - lineTotalPaise: int (optional, <= unitPricePaise * qty)
+//   - lineSavingPaise: int (optional, >= 0)
+//   - createdAt: timestamp (required, recent on create, immutable)
+//   - updatedAt: timestamp (required, recent on write, >= createdAt)
+//
+// Collection: payments/{paymentId}
+// Document ID: auto-ID or payment reference ID (immutable audit log)
+// Fields:
+//   - orderId: string (required, 1..64 chars, must exist, immutable)
+//   - customerUid: string (required, 1..128 chars, matches order, immutable)
+//   - amountPaise: int (required, 1..100000000, immutable)
+//   - paymentMethod: string (required, enum: UPI, Cash, immutable)
+//   - reference: string | null (optional, 1..128 chars) - UTR / receipt ref
+//   - status: string (required, enum: PENDING, CONFIRMED, FAILED, REFUNDED)
+//   - confirmedBy: string (required, == request.auth.uid on write)
+//   - remark: string | null (optional, 0..500 chars)
+//   - createdAt: timestamp (required, recent on create, immutable)
+//   - updatedAt: timestamp (required, recent on write, >= createdAt)
+//
+// Collection: verifications/{verificationId}
+// Document ID: auto-ID (create-only immutable audit trail)
+// Fields:
+//   - orderId: string (required, 1..64 chars, must exist)
+//   - customerUid: string (required, 1..128 chars, matches order)
+//   - basketId: string (optional, 1..64 chars)
+//   - verifiedBy: string (required, == request.auth.uid)
+//   - decision: string (required, enum: APPROVED, REJECTED)
+//   - remark: string | null (optional, 0..500 chars)
+//   - itemCountChecked: int (optional, 0..999)
+//   - createdAt: timestamp (required, recent on create)
+//
+// Collection: employees/{uid}
+// Document ID: Firebase Auth UID
+// Fields:
+//   - uid: string (optional, must match doc ID, immutable)
+//   - name: string (required, 1..100 chars)
+//   - email: string (optional, valid email, <= 160 chars)
+//   - phone: string (optional, valid phone, 7..20 chars)
+//   - role: string (required, enum: employee, admin) - mirror of Auth claim
+//   - active: bool (required)
+//   - storeId: string (optional, 1..64 chars)
+//   - createdAt: timestamp (required, recent on create, immutable)
+//   - updatedAt: timestamp (required, recent on write, >= createdAt)
+//
+// Collection: customers/{uid}
+// Document ID: Firebase Auth UID
+// Fields:
+//   - uid: string (optional, must match doc ID, immutable)
+//   - phone: string (required, valid phone, 7..20 chars)
+//   - displayName: string (optional, 1..80 chars)
+//   - email: string (optional, valid email, <= 160 chars)
+//   - preferredBudgetPaise: int | null (optional, 1..100000000)
+//   - createdAt: timestamp (required, recent on create, immutable)
+//   - updatedAt: timestamp (required, recent on write, >= createdAt)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Core Auth & Role Helper Functions
+    // ===============================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isStaff() {
+      return isSignedIn() &&
+             ('role' in request.auth.token) &&
+             request.auth.token.role in ['employee', 'admin'];
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+             ('role' in request.auth.token) &&
+             request.auth.token.role == 'admin';
+    }
+
+    // ===============================================================
+    // Generic Validation & Safety Helpers
+    // ===============================================================
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validString(val, minLen, maxLen) {
+      return val is string &&
+             val.size() >= minLen &&
+             val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || validString(data[field], minLen, maxLen);
+    }
+
+    function isValidOptionalNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             validString(data[field], minLen, maxLen);
+    }
+
+    function isPositiveInt(val) {
+      return val is int && val > 0;
+    }
+
+    function isNonNegativeInt(val) {
+      return val is int && val >= 0;
+    }
+
+    function isValidList(val, maxSize) {
+      return val is list && val.size() <= maxSize;
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+             url.size() <= 500 &&
+             (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() <= 160 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidPhone(phone) {
+      return phone is string &&
+             phone.size() >= 7 &&
+             phone.size() <= 20 &&
+             phone.matches("^\\+?[0-9\\s\\-()]{7,20}$");
+    }
+
+    // Allows serverTimestamp() (== request.time) or recent client timestamps.
+    function isRecent(time) {
+      return time is timestamp &&
+             time > request.time - duration.value(5, 'm') &&
+             time <= request.time;
+    }
+
+    function orderPath(orderId) {
+      return /databases/$(database)/documents/orders/$(orderId);
+    }
+
+    function orderExists(orderId) {
+      return exists(orderPath(orderId));
+    }
+
+    function getOrder(orderId) {
+      return get(orderPath(orderId)).data;
+    }
+
+    function isOrderOwner(orderId) {
+      return isSignedIn() &&
+             orderExists(orderId) &&
+             getOrder(orderId).customerUid == request.auth.uid;
+    }
+
+    function isOrderEditableByCustomer(orderId) {
+      return isOrderOwner(orderId) &&
+             getOrder(orderId).status in ['SHOPPING', 'REJECTED'];
+    }
+
+    // ===============================================================
+    // Domain Validators (invoked on BOTH create and update)
+    // ===============================================================
+
+    function isValidProduct(data, barcode) {
+      let allowed = [
+        'barcode', 'code', 'name', 'brand', 'category', 'subcategory',
+        'unit', 'emoji', 'pricePaise', 'off', 'pairs', 'description',
+        'active', 'imageUrl', 'createdAt', 'updatedAt'
+      ];
+      let required = ['name', 'brand', 'category', 'pricePaise', 'off'];
+      return validString(barcode, 1, 64) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             (!('barcode' in data) || data.barcode == barcode) &&
+             (!('code' in data) || data.code == barcode) &&
+             validString(data.name, 1, 120) &&
+             validString(data.brand, 1, 80) &&
+             validString(data.category, 1, 60) &&
+             isValidOptionalString(data, 'subcategory', 0, 60) &&
+             isValidOptionalString(data, 'unit', 0, 40) &&
+             isValidOptionalString(data, 'emoji', 0, 16) &&
+             isPositiveInt(data.pricePaise) && data.pricePaise <= 100000000 &&
+             isNonNegativeInt(data.off) && data.off <= 100 &&
+             isValidOptionalNullableString(data, 'pairs', 1, 64) &&
+             isValidOptionalString(data, 'description', 0, 500) &&
+             (!('active' in data) || data.active is bool) &&
+             (!('imageUrl' in data) || isValidUrl(data.imageUrl)) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidOffer(data) {
+      let allowed = [
+        'title', 'description', 'barcode', 'targetBarcode', 'pairedBarcode',
+        'category', 'discountPercent', 'off', 'minQty', 'active',
+        'startsAt', 'endsAt', 'createdAt', 'updatedAt', 'createdBy'
+      ];
+      let required = ['title', 'active'];
+      return hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             validString(data.title, 1, 120) &&
+             isValidOptionalString(data, 'description', 0, 500) &&
+             isValidOptionalString(data, 'barcode', 1, 64) &&
+             isValidOptionalString(data, 'targetBarcode', 1, 64) &&
+             isValidOptionalString(data, 'pairedBarcode', 1, 64) &&
+             isValidOptionalString(data, 'category', 1, 60) &&
+             (!('discountPercent' in data) || (isNonNegativeInt(data.discountPercent) && data.discountPercent <= 100)) &&
+             (!('off' in data) || (isNonNegativeInt(data.off) && data.off <= 100)) &&
+             (!('minQty' in data) || (isPositiveInt(data.minQty) && data.minQty <= 1000)) &&
+             data.active is bool &&
+             (!('startsAt' in data) || data.startsAt is timestamp) &&
+             (!('endsAt' in data) || data.endsAt is timestamp) &&
+             (!('startsAt' in data) || !('endsAt' in data) || data.endsAt > data.startsAt) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+             isValidOptionalString(data, 'createdBy', 1, 128);
+    }
+
+    function isValidBasket(data, basketId) {
+      let allowed = [
+        'basketId', 'deviceId', 'scannerId', 'label', 'activeOrderId',
+        'status', 'assignedStoreId', 'createdAt', 'updatedAt'
+      ];
+      let required = ['deviceId', 'status'];
+      return validString(basketId, 1, 64) &&
+             hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             (!('basketId' in data) || data.basketId == basketId) &&
+             validString(data.deviceId, 1, 128) &&
+             isValidOptionalString(data, 'scannerId', 1, 128) &&
+             isValidOptionalString(data, 'label', 1, 60) &&
+             isValidOptionalNullableString(data, 'activeOrderId', 1, 64) &&
+             data.status in ['AVAILABLE', 'IN_USE', 'MAINTENANCE', 'RETIRED'] &&
+             isValidOptionalString(data, 'assignedStoreId', 1, 64) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function validOrderStatuses() {
+      return [
+        'CREATED',
+        'SHOPPING',
+        'CHECKOUT_REQUESTED',
+        'PENDING_VERIFICATION',
+        'APPROVED',
+        'REJECTED',
+        'PAYMENT_PENDING',
+        'PAID',
+        'COMPLETED',
+        'CANCELLED'
+      ];
+    }
+
+    function isValidOrder(data) {
+      let allowed = [
+        'customerUid', 'customerPhone', 'basketId', 'status', 'items',
+        'subtotalPaise', 'totalPaise', 'savedPaise', 'staffRemark',
+        'approvedBy', 'paidConfirmedBy', 'paymentMethod',
+        'createdAt', 'updatedAt'
+      ];
+      let required = [
+        'customerUid', 'customerPhone', 'basketId', 'status',
+        'subtotalPaise', 'totalPaise', 'savedPaise',
+        'createdAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             validString(data.customerUid, 1, 128) &&
+             isValidPhone(data.customerPhone) &&
+             validString(data.basketId, 1, 64) &&
+             data.status in validOrderStatuses() &&
+             // Inline items list is bounded; prefer orders/{orderId}/items subcollection
+             // because Firestore rules cannot iterate list elements for snapshot immutability.
+             (!('items' in data) || isValidList(data.items, 100)) &&
+             isNonNegativeInt(data.subtotalPaise) && data.subtotalPaise <= 100000000 &&
+             isNonNegativeInt(data.totalPaise) && data.totalPaise <= 100000000 &&
+             isNonNegativeInt(data.savedPaise) && data.savedPaise <= 100000000 &&
+             data.totalPaise <= data.subtotalPaise &&
+             data.savedPaise == data.subtotalPaise - data.totalPaise &&
+             isValidOptionalNullableString(data, 'staffRemark', 0, 500) &&
+             isValidOptionalNullableString(data, 'approvedBy', 1, 128) &&
+             isValidOptionalNullableString(data, 'paidConfirmedBy', 1, 128) &&
+             (!('paymentMethod' in data) ||
+              data.paymentMethod == null ||
+              data.paymentMethod in ['UPI', 'Cash']) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             data.updatedAt >= data.createdAt;
+    }
+
+    function isValidCustomerOrderUpdate() {
+      let prev = resource.data.status;
+      let next = request.resource.data.status;
+      let allowedKeys = [
+        'items', 'subtotalPaise', 'totalPaise', 'savedPaise',
+        'status', 'updatedAt'
+      ];
+      let validTransition =
+        (prev == 'SHOPPING' && next in ['SHOPPING', 'CHECKOUT_REQUESTED', 'CANCELLED']) ||
+        (prev == 'REJECTED' && next in ['REJECTED', 'SHOPPING', 'CHECKOUT_REQUESTED', 'CANCELLED']);
+      return isOwner(resource.data.customerUid) &&
+             isValidOrder(request.resource.data) &&
+             prev in ['SHOPPING', 'REJECTED'] &&
+             validTransition &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowedKeys) &&
+             areImmutableFieldsUnchanged([
+               'customerUid', 'customerPhone', 'basketId', 'createdAt',
+               'approvedBy', 'paidConfirmedBy', 'staffRemark', 'paymentMethod'
+             ]) &&
+             isRecent(request.resource.data.updatedAt);
+    }
+
+    function isValidStaffOrderUpdate() {
+      let prev = resource.data.status;
+      let next = request.resource.data.status;
+      let allowedKeys = [
+        'status', 'staffRemark', 'approvedBy',
+        'paidConfirmedBy', 'paymentMethod', 'updatedAt'
+      ];
+      let validTransition =
+        // Queue pickup: CHECKOUT_REQUESTED -> PENDING_VERIFICATION
+        (prev == 'CHECKOUT_REQUESTED' &&
+         next == 'PENDING_VERIFICATION' &&
+         areImmutableFieldsUnchanged(['approvedBy', 'paidConfirmedBy', 'paymentMethod'])) ||
+        // Staff approval: CHECKOUT_REQUESTED / PENDING_VERIFICATION -> APPROVED
+        (prev in ['CHECKOUT_REQUESTED', 'PENDING_VERIFICATION'] &&
+         next == 'APPROVED' &&
+         ('approvedBy' in request.resource.data) &&
+         request.resource.data.approvedBy == request.auth.uid &&
+         areImmutableFieldsUnchanged(['paidConfirmedBy', 'paymentMethod'])) ||
+        // Staff rejection (with optional staffRemark)
+        (prev in ['CHECKOUT_REQUESTED', 'PENDING_VERIFICATION'] &&
+         next == 'REJECTED' &&
+         areImmutableFieldsUnchanged(['approvedBy', 'paidConfirmedBy', 'paymentMethod'])) ||
+        // Move approved order into payment pending state
+        (prev == 'APPROVED' &&
+         next == 'PAYMENT_PENDING' &&
+         areImmutableFieldsUnchanged(['approvedBy', 'paidConfirmedBy', 'paymentMethod'])) ||
+        // Confirm payment: APPROVED / PAYMENT_PENDING -> PAID / COMPLETED
+        (prev in ['APPROVED', 'PAYMENT_PENDING'] &&
+         next in ['PAID', 'COMPLETED'] &&
+         ('paidConfirmedBy' in request.resource.data) &&
+         request.resource.data.paidConfirmedBy == request.auth.uid &&
+         ('paymentMethod' in request.resource.data) &&
+         request.resource.data.paymentMethod in ['UPI', 'Cash'] &&
+         areImmutableFieldsUnchanged(['approvedBy'])) ||
+        // Finalize paid order: PAID -> COMPLETED
+        (prev == 'PAID' &&
+         next == 'COMPLETED' &&
+         areImmutableFieldsUnchanged(['approvedBy', 'paidConfirmedBy', 'paymentMethod'])) ||
+        // Staff cancellation of non-finalized orders
+        (prev in ['CREATED', 'SHOPPING', 'CHECKOUT_REQUESTED', 'PENDING_VERIFICATION', 'APPROVED', 'PAYMENT_PENDING'] &&
+         next == 'CANCELLED' &&
+         areImmutableFieldsUnchanged(['approvedBy', 'paidConfirmedBy', 'paymentMethod']));
+
+      return isStaff() &&
+             isValidOrder(request.resource.data) &&
+             validTransition &&
+             request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowedKeys) &&
+             areImmutableFieldsUnchanged([
+               'customerUid', 'customerPhone', 'basketId', 'createdAt',
+               'items', 'subtotalPaise', 'totalPaise', 'savedPaise'
+             ]) &&
+             isRecent(request.resource.data.updatedAt);
+    }
+
+    function isValidOrderItem(data) {
+      let allowed = [
+        'barcode', 'productCode', 'name', 'brand', 'category', 'unit',
+        'qty', 'unitPricePaise', 'unitNetPaise', 'discountPercent',
+        'lineSubtotalPaise', 'lineTotalPaise', 'lineSavingPaise',
+        'createdAt', 'updatedAt'
+      ];
+      let required = [
+        'barcode', 'name', 'qty', 'unitPricePaise', 'discountPercent',
+        'createdAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             validString(data.barcode, 1, 64) &&
+             isValidOptionalString(data, 'productCode', 1, 64) &&
+             validString(data.name, 1, 120) &&
+             isValidOptionalString(data, 'brand', 0, 80) &&
+             isValidOptionalString(data, 'category', 0, 60) &&
+             isValidOptionalString(data, 'unit', 0, 40) &&
+             isPositiveInt(data.qty) && data.qty <= 999 &&
+             // Prototype validation: production deployments must compute and verify
+             // price snapshots & totals strictly in Cloud Functions / FastAPI.
+             isNonNegativeInt(data.unitPricePaise) && data.unitPricePaise <= 100000000 &&
+             isNonNegativeInt(data.discountPercent) && data.discountPercent <= 100 &&
+             (!('unitNetPaise' in data) ||
+              (isNonNegativeInt(data.unitNetPaise) && data.unitNetPaise <= data.unitPricePaise)) &&
+             (!('lineSubtotalPaise' in data) ||
+              (isNonNegativeInt(data.lineSubtotalPaise) &&
+               data.lineSubtotalPaise == data.unitPricePaise * data.qty)) &&
+             (!('lineTotalPaise' in data) ||
+              (isNonNegativeInt(data.lineTotalPaise) &&
+               data.lineTotalPaise <= data.unitPricePaise * data.qty)) &&
+             (!('unitNetPaise' in data) || !('lineTotalPaise' in data) ||
+              data.lineTotalPaise == data.unitNetPaise * data.qty) &&
+             (!('lineSavingPaise' in data) ||
+              isNonNegativeInt(data.lineSavingPaise)) &&
+             (!('lineSubtotalPaise' in data) || !('lineTotalPaise' in data) || !('lineSavingPaise' in data) ||
+              data.lineSavingPaise == data.lineSubtotalPaise - data.lineTotalPaise) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             data.updatedAt >= data.createdAt;
+    }
+
+    function isValidPayment(data) {
+      let allowed = [
+        'orderId', 'customerUid', 'amountPaise', 'paymentMethod',
+        'reference', 'status', 'confirmedBy', 'remark',
+        'createdAt', 'updatedAt'
+      ];
+      let required = [
+        'orderId', 'customerUid', 'amountPaise', 'paymentMethod',
+        'status', 'confirmedBy', 'createdAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             validString(data.orderId, 1, 64) &&
+             validString(data.customerUid, 1, 128) &&
+             isPositiveInt(data.amountPaise) && data.amountPaise <= 100000000 &&
+             data.paymentMethod in ['UPI', 'Cash'] &&
+             isValidOptionalNullableString(data, 'reference', 1, 128) &&
+             data.status in ['PENDING', 'CONFIRMED', 'FAILED', 'REFUNDED'] &&
+             validString(data.confirmedBy, 1, 128) &&
+             isValidOptionalNullableString(data, 'remark', 0, 500) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             data.updatedAt >= data.createdAt;
+    }
+
+    function isValidPaymentTransition() {
+      let prev = resource.data.status;
+      let next = request.resource.data.status;
+      return prev == next ||
+             (prev == 'PENDING' && next in ['CONFIRMED', 'FAILED']) ||
+             (prev == 'CONFIRMED' && next == 'REFUNDED');
+    }
+
+    function isValidVerification(data) {
+      let allowed = [
+        'orderId', 'customerUid', 'basketId', 'verifiedBy',
+        'decision', 'remark', 'itemCountChecked', 'createdAt'
+      ];
+      let required = [
+        'orderId', 'customerUid', 'verifiedBy', 'decision', 'createdAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             validString(data.orderId, 1, 64) &&
+             validString(data.customerUid, 1, 128) &&
+             isValidOptionalString(data, 'basketId', 1, 64) &&
+             validString(data.verifiedBy, 1, 128) &&
+             data.decision in ['APPROVED', 'REJECTED'] &&
+             isValidOptionalNullableString(data, 'remark', 0, 500) &&
+             (!('itemCountChecked' in data) ||
+              (isNonNegativeInt(data.itemCountChecked) && data.itemCountChecked <= 999)) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidEmployee(data, uid) {
+      let allowed = [
+        'uid', 'name', 'email', 'phone', 'role',
+        'active', 'storeId', 'createdAt', 'updatedAt'
+      ];
+      let required = ['name', 'role', 'active', 'createdAt', 'updatedAt'];
+      return hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             (!('uid' in data) || data.uid == uid) &&
+             validString(data.name, 1, 100) &&
+             (!('email' in data) || isValidEmail(data.email)) &&
+             (!('phone' in data) || isValidPhone(data.phone)) &&
+             data.role in ['employee', 'admin'] &&
+             data.active is bool &&
+             isValidOptionalString(data, 'storeId', 1, 64) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             data.updatedAt >= data.createdAt;
+    }
+
+    function isValidCustomer(data, uid) {
+      let allowed = [
+        'uid', 'phone', 'displayName', 'email',
+        'preferredBudgetPaise', 'createdAt', 'updatedAt'
+      ];
+      let required = ['phone', 'createdAt', 'updatedAt'];
+      return hasOnlyAllowedFields(data, allowed) &&
+             hasRequiredFields(data, required) &&
+             (!('uid' in data) || data.uid == uid) &&
+             // Once Firebase Phone Auth is enabled, consider enforcing:
+             // request.resource.data.phone == request.auth.token.phone_number
+             isValidPhone(data.phone) &&
+             isValidOptionalString(data, 'displayName', 1, 80) &&
+             (!('email' in data) || isValidEmail(data.email)) &&
+             (!('preferredBudgetPaise' in data) ||
+              data.preferredBudgetPaise == null ||
+              (isPositiveInt(data.preferredBudgetPaise) && data.preferredBudgetPaise <= 100000000)) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             data.updatedAt >= data.createdAt;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Product Catalog
+    match /products/{barcode} {
+      allow read: if isSignedIn();
+      allow create: if isStaff() && isValidProduct(request.resource.data, barcode);
+      allow update: if isStaff() &&
+                       isValidProduct(request.resource.data, barcode) &&
+                       areImmutableFieldsUnchanged(['barcode', 'code', 'createdAt']);
+      allow delete: if isStaff();
+    }
+
+    // 2. Store Offers & Promotions
+    match /offers/{offerId} {
+      allow read: if isSignedIn();
+      allow create: if isStaff() && isValidOffer(request.resource.data);
+      allow update: if isStaff() &&
+                       isValidOffer(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['createdAt', 'createdBy']);
+      allow delete: if isStaff();
+    }
+
+    // 3. Smart Baskets & Hardware Device Bindings
+    match /baskets/{basketId} {
+      allow read: if isSignedIn();
+      allow create: if isStaff() && isValidBasket(request.resource.data, basketId);
+      allow update: if isStaff() &&
+                       isValidBasket(request.resource.data, basketId) &&
+                       areImmutableFieldsUnchanged(['basketId', 'createdAt']);
+      allow delete: if isStaff();
+    }
+
+    // 4. Orders (active carts and immutable completed history)
+    match /orders/{orderId} {
+      allow read: if isStaff() ||
+                     (isSignedIn() && resource.data.customerUid == request.auth.uid);
+
+      // Customers create orders only for themselves starting in CREATED or SHOPPING.
+      allow create: if isSignedIn() &&
+                       isValidOrder(request.resource.data) &&
+                       request.resource.data.customerUid == request.auth.uid &&
+                       request.resource.data.status in ['CREATED', 'SHOPPING'] &&
+                       (!('staffRemark' in request.resource.data) || request.resource.data.staffRemark == null) &&
+                       (!('approvedBy' in request.resource.data) || request.resource.data.approvedBy == null) &&
+                       (!('paidConfirmedBy' in request.resource.data) || request.resource.data.paidConfirmedBy == null) &&
+                       (!('paymentMethod' in request.resource.data) || request.resource.data.paymentMethod == null) &&
+                       isRecent(request.resource.data.createdAt) &&
+                       isRecent(request.resource.data.updatedAt);
+
+      // Customers edit only while SHOPPING/REJECTED; staff advance verification/payment states.
+      allow update: if isValidCustomerOrderUpdate() || isValidStaffOrderUpdate();
+
+      // Orders are never deletable (immutable audit trail).
+      allow delete: if false;
+
+      // 5. Order Line Items Subcollection (conceptual `order_items`)
+      match /items/{itemId} {
+        allow read: if isStaff() || isOrderOwner(orderId);
+
+        // Customers can add items only while parent order exists and is SHOPPING or REJECTED.
+        allow create: if isOrderEditableByCustomer(orderId) &&
+                         isValidOrderItem(request.resource.data) &&
+                         isRecent(request.resource.data.createdAt) &&
+                         isRecent(request.resource.data.updatedAt);
+
+        // Price/discount snapshots (`unitPricePaise`, `unitNetPaise`, `discountPercent`)
+        // and barcode identity are immutable after creation.
+        allow update: if isOrderEditableByCustomer(orderId) &&
+                         isValidOrderItem(request.resource.data) &&
+                         areImmutableFieldsUnchanged([
+                           'barcode', 'productCode',
+                           'unitPricePaise', 'unitNetPaise', 'discountPercent',
+                           'createdAt'
+                         ]) &&
+                         isRecent(request.resource.data.updatedAt);
+
+        allow delete: if isOrderEditableByCustomer(orderId);
+      }
+    }
+
+    // 6. Payments (immutable audit log; staff confirm only)
+    match /payments/{paymentId} {
+      allow read: if isStaff() ||
+                     (isSignedIn() && resource.data.customerUid == request.auth.uid);
+
+      allow create: if isStaff() &&
+                       isValidPayment(request.resource.data) &&
+                       request.resource.data.confirmedBy == request.auth.uid &&
+                       orderExists(request.resource.data.orderId) &&
+                       getOrder(request.resource.data.orderId).customerUid == request.resource.data.customerUid &&
+                       isRecent(request.resource.data.createdAt) &&
+                       isRecent(request.resource.data.updatedAt);
+
+      allow update: if isStaff() &&
+                       isValidPayment(request.resource.data) &&
+                       request.resource.data.confirmedBy == request.auth.uid &&
+                       isValidPaymentTransition() &&
+                       areImmutableFieldsUnchanged([
+                         'orderId', 'customerUid', 'amountPaise',
+                         'paymentMethod', 'createdAt'
+                       ]) &&
+                       isRecent(request.resource.data.updatedAt);
+
+      allow delete: if false;
+    }
+
+    // 7. Staff Verifications (create-only immutable audit trail)
+    match /verifications/{verificationId} {
+      allow read: if isStaff() ||
+                     (isSignedIn() && resource.data.customerUid == request.auth.uid);
+
+      allow create: if isStaff() &&
+                       isValidVerification(request.resource.data) &&
+                       request.resource.data.verifiedBy == request.auth.uid &&
+                       orderExists(request.resource.data.orderId) &&
+                       getOrder(request.resource.data.orderId).customerUid == request.resource.data.customerUid &&
+                       isRecent(request.resource.data.createdAt);
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 8. Employees Directory (role claims live in Auth token, not this doc)
+    match /employees/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isAdmin() &&
+                       isValidEmployee(request.resource.data, uid) &&
+                       isRecent(request.resource.data.createdAt) &&
+                       isRecent(request.resource.data.updatedAt);
+      allow update: if isAdmin() &&
+                       isValidEmployee(request.resource.data, uid) &&
+                       areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+                       isRecent(request.resource.data.updatedAt);
+      allow delete: if isAdmin();
+    }
+
+    // 9. Customers Profile (self-managed; staff read-only for checkout support)
+    match /customers/{uid} {
+      allow read: if isOwner(uid) || isStaff();
+      allow create: if isOwner(uid) &&
+                       isValidCustomer(request.resource.data, uid) &&
+                       isRecent(request.resource.data.createdAt) &&
+                       isRecent(request.resource.data.updatedAt);
+      allow update: if isOwner(uid) &&
+                       isValidCustomer(request.resource.data, uid) &&
+                       areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+                       isRecent(request.resource.data.updatedAt);
+      allow delete: if isOwner(uid);
+    }
+
+    // 10. Default Deny All Unmatched Paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
