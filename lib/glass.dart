@@ -66,29 +66,29 @@ class Palette {
 
   static const dark = Palette._(
     isDark: true,
-    bgTop: Color(0xFF141417),
-    bgMid: Color(0xFF0C0C0E),
-    bgBottom: Color(0xFF08080A),
-    vignette: Color(0x14FFFFFF),
-    surface: Color(0xFF18181C),
-    cardBorder: Color(0x1FFFFFFF),
-    cardGrad: [Color(0x16FFFFFF), Color(0x0CFFFFFF), Color(0x08FFFFFF)],
-    text: Color(0xFFF6F6F9),
-    muted: Color(0xFFA1A1AA),
-    primary: Color(0xFFF5F3FF),
-    onPrimary: Color(0xFF09090B),
-    inputFill: Color(0x12FFFFFF),
-    inputBorder: Color(0x28FFFFFF),
-    divider: Color(0x24FFFFFF),
+    bgTop: Color(0xFF000000),
+    bgMid: Color(0xFF000000),
+    bgBottom: Color(0xFF000000),
+    vignette: Color(0x00000000),
+    surface: Color(0xFF0A0A0C),
+    cardBorder: Color(0x1EFFFFFF),
+    cardGrad: [Color(0xFF0F0F12), Color(0xFF0A0A0C), Color(0xFF070709)],
+    text: Color(0xFFFFFFFF),
+    muted: Color(0xFF9A9AA3),
+    primary: Color(0xFFFFFFFF),
+    onPrimary: Color(0xFF000000),
+    inputFill: Color(0x14FFFFFF),
+    inputBorder: Color(0x26FFFFFF),
+    divider: Color(0x22FFFFFF),
     mint: Color(0xFF4ADE80),
     rose: Color(0xFFF87171),
-    fogBase: Color(0xFF09090B),
-    shadowColor: Color(0x5C000000),
+    fogBase: Color(0xFF000000),
+    shadowColor: Color(0x00000000),
     overlayStyle: SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.light,
       statusBarBrightness: Brightness.dark,
-      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarColor: Color(0xFF000000),
       systemNavigationBarIconBrightness: Brightness.light,
     ),
   );
@@ -167,9 +167,9 @@ class Glass extends StatelessWidget {
           colors: isAccent
               ? p.isDark
                   ? [
-                      tint!.withValues(alpha: 0.12),
-                      const Color(0xFF141418).withValues(alpha: 0.90),
-                      const Color(0xFF101013).withValues(alpha: 0.92),
+                      tint!.withValues(alpha: 0.10),
+                      const Color(0xFF09090B),
+                      const Color(0xFF050506),
                     ]
                   : [
                       tint!.withValues(alpha: 0.08),
@@ -211,13 +211,16 @@ class Glass extends StatelessWidget {
   }
 }
 
-/// Clean adaptive studio background (crisp white in light mode, obsidian in dark mode).
+/// Clean adaptive background (pure OLED #000000 in dark mode, crisp white in light mode).
 class Aurora extends StatelessWidget {
   const Aurora({super.key});
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
+    if (p.isDark) {
+      return const RepaintBoundary(child: ColoredBox(color: Colors.black));
+    }
     return RepaintBoundary(
       child: DecoratedBox(
         decoration: BoxDecoration(
@@ -278,7 +281,7 @@ class PillNav extends StatelessWidget {
         ? [Colors.white.withValues(alpha: 0.16), Colors.white.withValues(alpha: 0.08)]
         : [Colors.white.withValues(alpha: 0.84), Colors.white.withValues(alpha: 0.68)];
     final activePill = p.isDark ? C.mist : const Color(0xFF09090B);
-    final activeFg = p.isDark ? C.ink : Colors.white;
+    final activeFg = p.isDark ? Colors.black : Colors.white;
     final inactiveFg = p.isDark ? C.mist : const Color(0xFF27272A);
 
     return Stack(

@@ -350,7 +350,7 @@ class _HomeState extends State<Home> {
         duration: const Duration(milliseconds: 1800),
         margin: const EdgeInsets.fromLTRB(20, 0, 20, 100),
         backgroundColor: p.isDark
-            ? (isError ? const Color(0xFF33181C) : const Color(0xFF1E1E22))
+            ? (isError ? const Color(0xFF240B10) : const Color(0xFF101012))
             : (isError ? const Color(0xFFFEE2E2) : const Color(0xFF111114)),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
