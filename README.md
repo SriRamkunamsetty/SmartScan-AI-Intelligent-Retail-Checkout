@@ -6,8 +6,18 @@
 
 **SmartScan AI** is a smart-basket system for supermarkets. Each basket carries a mounted Android phone and a Bluetooth 2D barcode scanner. Customers scan items as they shop, view live prices, totals, savings, and relevant cart-based offers, and request checkout. An employee verifies the basket on a dashboard, after which the customer pays via **UPI QR** (from their own phone) or **cash at the counter**.
 
-> **Batch 9** · Prepared for **Mohan Sriram Kunamsetty** and team · Mentor: **Dr. Y. Murali Krishna**  
+> **Batch 9** · Mentor: **Dr. Y. Murali Krishna**  
 > **Project Plan Document:** [`docs/SmartScan_AI_Project_and_Development_Plan.pdf`](docs/SmartScan_AI_Project_and_Development_Plan.pdf) *(Plan dated 27 December 2026)*
+
+### Team Members
+
+> [!IMPORTANT]
+> - **`N. Indhu Priya`**
+> - **`K. Mohan Sriram Kunamsetty`**
+> - **`P. Anil`**
+> - **`P. Vamsi Krishna`**
+> - **`G. Kiran`**
+> - **`P. ABDUL MUKETH`**
 
 ---
 
